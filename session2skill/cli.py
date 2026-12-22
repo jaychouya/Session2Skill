@@ -556,6 +556,13 @@ def _build_subcommand_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Prevent Windows cp1252/gbk console crashes when printing CJK/UTF-8 skill descriptions or diffs
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw and raw[0] in SUBCOMMANDS:
         args = _build_subcommand_parser().parse_args(raw)
