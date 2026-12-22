@@ -6,9 +6,9 @@
 *别再把同一个坑反复教给 AI。自动把 Claude Code / Cursor 踩坑 40 分钟的真实排障会话，蒸馏成去重、脱敏、可复用的 `SKILL.md` 技能库。*
 
 [![CI](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB.svg)](https://www.python.org/)
-[![Zero Dependencies](https://img.shields.io/badge/Dependencies-零外部依赖-10b981.svg)](#快速开始)
-[![MCP Native](https://img.shields.io/badge/MCP-5%20Stdio%20Tools-8b5cf6.svg)](#接入-claude-code--cursor-mcp)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero_stdlib_only-brightgreen.svg)](#快速开始)
+[![MCP Server](https://img.shields.io/badge/MCP-5_Stdio_Tools-purple.svg)](#接入-claude-code--cursor-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [English](./README.md) · [简体中文](./README_CN.md) · [姊妹项目：MemoryAgent](https://github.com/jaychouya/MemoryAgent)
@@ -35,7 +35,7 @@
 2. **价值评分器（0–100）**：自动识别 **“报错踩坑 → 迭代试错 → 验证通过”** 黄金轨迹，直接过滤闲聊与烂尾死路；
 3. **前置脱敏防火墙**：在任何文本发往 LLM 或落盘之前，自动抹除 API Key、GitHub Token、数据库密码、邮箱与本机用户路径；
 4. **双模式蒸馏器**：支持 **$0 成本离线启发式蒸馏**，也支持 `--llm` 接入任意 OpenAI 兼容模型（DeepSeek / OpenAI / 通义千问 / Ollama）精炼；
-5. **防腐烂去重合并 + 多端安装**：自动与已有技能比对并决策 **`CREATE` / `MERGE` / `SKIP`**，一键安装到 **Claude Code (`SKILL.md`)、Cursor (`.mdc`)、Windsurf 与 Antigravity**。
+5. **防腐烂去重合并 + 多端安装**：自动与已有技能比对并决策 **`CREATE` / `MERGE` / `SKIP`**，一键安装到 **Claude Code (`SKILL.md`)、Cursor (`.mdc`)、Hermes Agent、Windsurf 与 Antigravity**。
 
 ---
 
@@ -54,7 +54,9 @@
 | **sybil-solutions/skill-distill** | Teacher–Student 多轮 tmux 评测蒸馏 | 配置重、持续烧大模型 Token | **零外部依赖 · `$0` 离线秒级蒸馏**（也支持 `--llm` 精炼），自动输出 Token 压缩率 |
 | **alirezarezvani/claude-skills** | 跨端技能转换与仓库同步 | 只搬运现成技能，不从排障日志挖掘 | 原生 `tool_use_id` 报错配对 + 前置脱敏 + 6 项防注入 Linter + 章节级去重合并 |
 
-## 快速开始（奥卡姆剃刀：1 条主命令，默认安全演练）
+## 快速开始
+
+> 奥卡姆剃刀设计：1 条默认安全演练主命令 · 纯 Python 标准库零依赖
 
 ```bash
 git clone https://github.com/jaychouya/Session2Skill.git
@@ -79,7 +81,7 @@ session2skill hook --project-dir .
 
 ## 接入 Claude Code / Cursor MCP
 
-内置纯 Python 标准库实现的 **JSON-RPC 2.0 Stdio MCP Server**，向 Agent 暴露 4 个实时工具（`scan_sessions`、`distill_session`、`check_skill_overlap`、`install_skill`）：
+内置纯 Python 标准库实现的 **JSON-RPC 2.0 Stdio MCP Server**，向 Agent 暴露 **5 个实时工具**（`scan_sessions`、`distill_session`、`lint_skill`、`check_skill_overlap`、`install_skill`）：
 
 ```json
 {

@@ -98,5 +98,5 @@
   <text x="772" y="322" fill="#cbd5e1" font-size="10.5">- Avoid compiling libpq on slim images</text>
 
   <rect x="772" y="340" width="298" height="32" rx="6" fill="#064e3b"/>
-  <text x="784" y="360" fill="#6ee7b7" font-size="10.5" font-weight="700">Also installs to Cursor (.mdc) · Windsurf · Antigravity</text>
+  <text x="780" y="360" fill="#6ee7b7" font-size="10.2" font-weight="700">Claude · Cursor (.mdc) · Hermes · Windsurf · MCP</text>
 </svg>

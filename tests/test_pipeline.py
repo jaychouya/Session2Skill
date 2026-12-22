@@ -153,6 +153,10 @@ class TestDedupAndInstaller(unittest.TestCase):
 
 class TestMcpServerAndCli(unittest.TestCase):
     def test_mcp_exposes_5_tools_including_lint_skill(self) -> None:
+        ping_resp = handle_rpc_request({"jsonrpc": "2.0", "id": 99, "method": "ping"})
+        assert ping_resp is not None
+        self.assertEqual(ping_resp["result"], {})
+
         list_resp = handle_rpc_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         assert list_resp is not None
         names = [t["name"] for t in list_resp["result"]["tools"]]

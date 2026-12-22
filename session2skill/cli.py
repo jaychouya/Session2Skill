@@ -106,7 +106,7 @@ def _run_harvest(
 
     mode_tag = "[APPLIED]" if apply_changes else "[DRY-RUN]"
     print(
-        f"{mode_tag} Session2Skill ({target}) — "
+        f"{mode_tag} Session2Skill ({target}) - "
         f"CREATE={summary['CREATE']} | MERGE={summary['MERGE']} | SKIP={summary['SKIP']} | LOW_SIGNAL={summary['LOW_SIGNAL']}"
     )
     if total_raw_tok > 0:

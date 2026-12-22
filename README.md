@@ -6,9 +6,9 @@
 *Stop re-teaching your agent the same debugging workflow twice. Automatically distill real Claude Code / Cursor troubleshooting sessions into deduplicated, secret-redacted `SKILL.md` playbooks.*
 
 [![CI](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB.svg)](https://www.python.org/)
-[![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(stdlib)-10b981.svg)](#quick-start)
-[![MCP Native](https://img.shields.io/badge/MCP-5%20Stdio%20Tools-8b5cf6.svg)](#mcp-server-claude-code--cursor)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero_stdlib_only-brightgreen.svg)](#quick-start)
+[![MCP Server](https://img.shields.io/badge/MCP-5_Stdio_Tools-purple.svg)](#mcp-server-claude-code--cursor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [English](./README.md) · [简体中文](./README_CN.md) · [Companion: MemoryAgent](https://github.com/jaychouya/MemoryAgent)
@@ -61,7 +61,9 @@ flowchart LR
 
 ---
 
-## Quick Start (One Command · Zero External Dependencies)
+## Quick Start
+
+> One command · Safe dry-run by default · Zero external dependencies
 
 ```bash
 git clone https://github.com/jaychouya/Session2Skill.git
@@ -70,6 +72,13 @@ pip install -e .
 
 # 1. Preview what will be distilled, redacted & merged (safe dry-run by default):
 session2skill examples
+
+# Example output:
+# [DRY-RUN] Session2Skill (claude) - CREATE=1 | MERGE=0 | SKIP=0 | LOW_SIGNAL=1
+#           Context compression: ~440 -> ~200 tokens (54.5% saved)
+#
+#   [CREATE    ] score= 95 | claude_code_debugging_session.jsonl -> .claude/skills/docker-build-postgres-psycopg/SKILL.md (redacted 2)
+#   [LOW_SIGNAL] score=  0 | chitchat_noise_session.jsonl
 
 # 2. Actually write skills (also prints context token compression %):
 session2skill examples --apply --target claude
@@ -94,7 +103,7 @@ session2skill --apply --llm --model deepseek-chat
 
 ## MCP Server (Claude Code / Cursor)
 
-Session2Skill ships with a **pure Python stdlib JSON-RPC 2.0 stdio MCP server** exposing 4 live tools (`scan_sessions`, `distill_session`, `check_skill_overlap`, `install_skill`).
+Session2Skill ships with a **pure Python stdlib JSON-RPC 2.0 stdio MCP server** exposing **5 live tools** (`scan_sessions`, `distill_session`, `lint_skill`, `check_skill_overlap`, `install_skill`).
 
 Add to `.mcp.json` or `.cursor/mcp.json`:
 

@@ -22,8 +22,8 @@ Use this skill when encountering: **Docker build fails when installing psycopg2 
 3. Pin `pytest --timeout=30` to fail fast instead of hanging CI workers.
 
 ## Pitfalls & Dead-Ends to Avoid
-- Error encountered: Error: pg_config executable not found. psycopg2 wheel failed to compile with exit code 1. DATABASE_URL=postgresql://admin:[REDACTED_PASSWORD]@db.internal:5432/prod
-- Error encountered: Traceback: psycopg.OperationalError: connection refused at 127.0.0.1:5432. Contact [REDACTED_EMAIL]
+- Avoid `docker build -t app:broken .` failing with: Error: pg_config executable not found. psycopg2 wheel failed to compile with exit code 1. DATABASE_URL=postgresql://admin:[REDACTED_PASSWORD]@db.internal:5432/prod
+- Avoid `pip install psycopg[binary] && pytest -q --timeout=30` failing with: Traceback: psycopg.OperationalError: connection refused at 127.0.0.1:5432. Contact [REDACTED_EMAIL]
 
 ## Verification
 ```bash
