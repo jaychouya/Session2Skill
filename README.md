@@ -11,7 +11,7 @@
 [![MCP Server](https://img.shields.io/badge/MCP-6_Stdio_Tools-purple.svg)](#mcp-server-claude-code--cursor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[English](./README.md) · [简体中文](./README_CN.md) · [Companion: MemoryAgent](https://github.com/jaychouya/MemoryAgent)
+[English](./README.md) · [简体中文](./README_CN.md) · [Changelog](./CHANGELOG.md) · [Companion: MemoryAgent](https://github.com/jaychouya/MemoryAgent)
 
 <br />
 
@@ -77,24 +77,26 @@ session2skill examples --diff
 
 # 2. Actually write skills (also prints context token compression %):
 session2skill examples --apply --target claude
-# Supported targets: claude | cursor (.mdc) | hermes | windsurf | antigravity
+# Supported targets: claude | cursor (.mdc) | hermes | windsurf | antigravity | memoryagent
 ```
 
-### Power Commands (Zero Config · Eval · Cross-Agent Bridge)
+### Power Commands (Zero Config · Eval · CI Gate · Cross-Agent Bridge)
 
 ```bash
 # 1-command onboarding: writes .mcp.json, .cursor/mcp.json & Claude Stop hook:
 session2skill init --target all
 
-# Sub-second ($0) Trigger Precision / Recall / False-Trigger evaluation:
-session2skill eval --target claude --sessions-dir examples
+# Drop-in CI gate (exits non-zero on prompt injection, secret leak, bloat, or low Trigger F1):
+session2skill check --target claude --sessions-dir examples --min-f1 0.80
 
-# Port skills across agent hosts (claude <-> cursor <-> hermes <-> windsurf <-> antigravity):
+# Export procedural memories natively into jaychouya/MemoryAgent (memories/procedural/*.md):
+session2skill examples --apply --target memoryagent
+
+# Port skills across agent hosts (claude <-> cursor <-> hermes <-> windsurf <-> memoryagent):
 session2skill convert --from claude --to cursor
 
-# View health table (lint score, merge count & token budget) or audit for prompt injection:
+# View health table (lint score, merges, stale >90d & token budget):
 session2skill list --target claude
-session2skill lint .claude/skills
 ```
 
 ---

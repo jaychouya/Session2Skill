@@ -20,6 +20,7 @@ import json
 import re
 import sys
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 from session2skill import __version__
@@ -38,7 +39,7 @@ from session2skill.mcp_server import serve_stdio
 from session2skill.parsers import default_session_roots, discover_session_files, parse_session_file
 from session2skill.scorer import score_session
 
-SUBCOMMANDS = {"init", "list", "lint", "eval", "convert", "hook", "mcp", "scan", "distill", "install", "sync"}
+SUBCOMMANDS = {"init", "list", "lint", "eval", "check", "convert", "hook", "mcp", "scan", "distill", "install", "sync"}
 
 
 def _build_unified_diff(dest: Path, proposed_text: str) -> str:
@@ -184,6 +185,14 @@ def _cmd_list(args: argparse.Namespace) -> int:
         desc = desc_m.group(1).strip() if desc_m else ""
         mc_m = re.search(r"(?m)^merged_count\s*:\s*(\d+)", text)
         upd_m = re.search(r"(?m)^updated_at\s*:\s*(\S+)", text)
+        upd_str = upd_m.group(1) if upd_m else ""
+        is_stale = False
+        if upd_str:
+            try:
+                age_days = (date.today() - date.fromisoformat(upd_str[:10])).days
+                is_stale = age_days > args.stale_days
+            except ValueError:
+                is_stale = False
         rows.append(
             {
                 "name": name,
@@ -191,7 +200,8 @@ def _cmd_list(args: argparse.Namespace) -> int:
                 "score": rep.score,
                 "tokens": rep.est_tokens,
                 "merged_count": int(mc_m.group(1)) if mc_m else 1,
-                "updated_at": upd_m.group(1) if upd_m else "",
+                "updated_at": upd_str,
+                "stale": is_stale,
                 "path": str(f),
                 "description": desc,
             }
@@ -203,11 +213,63 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
     print(f"Installed skills in {root} ({len(rows)} skill(s), ~{total_tokens} tokens total):\n")
     for r in rows:
+        stale_tag = " [STALE]" if r["stale"] else ""
         meta_bits = f"x{r['merged_count']}" + (f" | {r['updated_at']}" if r["updated_at"] else "")
-        print(f"  [{r['status']:4s}] {r['score']:3d}/100 | ~{r['tokens']:4d} tok | {meta_bits:15s} | {r['name']}")
+        print(f"  [{r['status']:4s}] {r['score']:3d}/100 | ~{r['tokens']:4d} tok | {meta_bits:15s} | {r['name']}{stale_tag}")
         if r["description"]:
             print(f"         {r['description'][:95]}")
     return 0
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    """CI quality gate: combines 6-point security/bloat lint + Trigger Precision/Recall F1 gate."""
+    skills_root = Path(args.skills_dir) if args.skills_dir else target_skills_root(args.project_dir, args.target)
+    if not skills_root.exists():
+        print(f"[FAIL] Skills directory not found: {skills_root}")
+        return 1
+
+    files = sorted(p for p in skills_root.rglob("*") if p.is_file() and p.suffix.lower() in (".md", ".mdc"))
+    lint_fails = []
+    total_tokens = 0
+    for f in files:
+        rep = lint_skill_markdown(f.read_text(encoding="utf-8", errors="replace"))
+        total_tokens += rep.est_tokens
+        if rep.status == "FAIL":
+            lint_fails.append({"path": str(f), "codes": [i.code for i in rep.issues if i.severity == "error"]})
+
+    eval_rep = evaluate_skill_triggers(skills_root, args.sessions_dir, threshold=args.threshold)
+    passed = (
+        len(lint_fails) == 0
+        and eval_rep.f1 >= args.min_f1
+        and eval_rep.false_trigger_rate <= args.max_false_trigger
+        and total_tokens <= args.max_total_tokens
+    )
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "passed": passed,
+                    "skills": len(files),
+                    "total_tokens": total_tokens,
+                    "lint_fails": lint_fails,
+                    "eval": asdict(eval_rep),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0 if passed else 1
+
+    verdict = "PASS" if passed else "FAIL"
+    print(
+        f"[{verdict}] Session2Skill CI Gate ({len(files)} skill(s), ~{total_tokens}/{args.max_total_tokens} tok)\n"
+        f"  Lint errors: {len(lint_fails)} | Trigger F1: {eval_rep.f1:.1%} (min {args.min_f1:.0%}) | "
+        f"False-Trigger: {eval_rep.false_trigger_rate:.1%} (max {args.max_false_trigger:.0%})"
+    )
+    for lf in lint_fails:
+        print(f"  [LINT FAIL] {lf['path']}: {', '.join(lf['codes'])}")
+    return 0 if passed else 1
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
@@ -391,12 +453,25 @@ def _build_subcommand_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--json", action="store_true")
     p_init.set_defaults(func=_cmd_init)
 
-    p_list = sub.add_parser("list", help="Show health table of installed skills (lint score, merges & token budget)")
+    p_list = sub.add_parser("list", help="Show health table of installed skills (lint score, merges, staleness & token budget)")
     p_list.add_argument("path", nargs="?", help="Optional explicit skills directory")
     p_list.add_argument("--target", choices=VALID_TARGETS, default="claude")
     p_list.add_argument("--project-dir", default=".")
+    p_list.add_argument("--stale-days", type=int, default=90, help="Flag skills older than N days as STALE (default: 90)")
     p_list.add_argument("--json", action="store_true")
     p_list.set_defaults(func=_cmd_list)
+
+    p_check = sub.add_parser("check", help="CI gate: fail non-zero on lint errors, trigger F1 drop, false triggers, or token bloat")
+    p_check.add_argument("skills_dir", nargs="?", help="Optional explicit skills directory")
+    p_check.add_argument("--sessions-dir", help="Optional directory of session files for trigger probes")
+    p_check.add_argument("--target", choices=VALID_TARGETS, default="claude")
+    p_check.add_argument("--project-dir", default=".")
+    p_check.add_argument("--threshold", type=float, default=0.35)
+    p_check.add_argument("--min-f1", type=float, default=0.80)
+    p_check.add_argument("--max-false-trigger", type=float, default=0.10)
+    p_check.add_argument("--max-total-tokens", type=int, default=8000)
+    p_check.add_argument("--json", action="store_true")
+    p_check.set_defaults(func=_cmd_check)
 
     p_eval = sub.add_parser("eval", help="Evaluate skill Trigger Precision, Recall, F1 & False-Trigger Rate ($0, <50ms)")
     p_eval.add_argument("skills_dir", nargs="?", help="Optional explicit skills directory")

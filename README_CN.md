@@ -11,7 +11,7 @@
 [![MCP Server](https://img.shields.io/badge/MCP-6_Stdio_Tools-purple.svg)](#接入-claude-code--cursor-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[English](./README.md) · [简体中文](./README_CN.md) · [姊妹项目：MemoryAgent](https://github.com/jaychouya/MemoryAgent)
+[English](./README.md) · [简体中文](./README_CN.md) · [更新日志](./CHANGELOG.md) · [姊妹项目：MemoryAgent](https://github.com/jaychouya/MemoryAgent)
 
 <br />
 
@@ -70,20 +70,20 @@ session2skill examples --diff
 
 # 2. 确认无误后加 --apply 一键脱敏、质检、去重合并并写入技能库：
 session2skill examples --apply --target claude
-# 支持目标：claude | cursor (.mdc) | hermes | windsurf | antigravity
+# 支持目标：claude | cursor (.mdc) | hermes | windsurf | antigravity | memoryagent
 
 # 3. 一键接入当前项目（自动写好 .mcp.json、.cursor/mcp.json 与 Claude Stop Hook）：
 session2skill init --target all
 
-# 4. 毫秒级零成本评测技能触发精确率 / 召回率 / 误触发率：
-session2skill eval --target claude --sessions-dir examples
+# 4. 团队 CI/PR 质量门禁（一旦出现密钥泄露、注入攻击、Token 膨胀或触发 F1 不达标即拦截）：
+session2skill check --target claude --sessions-dir examples --min-f1 0.80
 
-# 5. 一键跨端转换技能（例如把 Claude Code 技能库同步到 Cursor .mdc 或 Hermes）：
+# 5. 原生导出为 MemoryAgent 程序性记忆卡片（memories/procedural/*.md），实现双星联动：
+session2skill examples --apply --target memoryagent
+
+# 6. 一键跨端互转 & 查看技能健康度（含合并次数、陈旧告警与 Token 总账）：
 session2skill convert --from claude --to cursor
-
-# 6. 查看技能健康度、合并次数与 Token 总账 / 安全审计：
 session2skill list --target claude
-session2skill lint .claude/skills
 ```
 
 ---

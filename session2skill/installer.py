@@ -17,7 +17,7 @@ from session2skill.dedup import check_overlap
 from session2skill.linter import lint_skill_markdown
 from session2skill.models import DedupDecision, SkillDraft
 
-VALID_TARGETS = ("claude", "cursor", "hermes", "windsurf", "antigravity")
+VALID_TARGETS = ("claude", "cursor", "hermes", "windsurf", "antigravity", "memoryagent")
 
 
 def target_skills_root(project_dir: str | Path, target: str) -> Path:
@@ -32,7 +32,32 @@ def target_skills_root(project_dir: str | Path, target: str) -> Path:
         return base / ".windsurf" / "rules"
     if target == "antigravity":
         return base / ".agents" / "skills"
+    if target == "memoryagent":
+        return base / "memories" / "procedural"
     raise ValueError(f"Unsupported target '{target}'. Choose from: {', '.join(VALID_TARGETS)}")
+
+
+def _format_for_memoryagent(draft: SkillDraft) -> str:
+    """Format distilled skill as a native MemoryAgent Markdown + YAML procedural memory card."""
+    body = re.sub(r"^---[\s\S]*?---\s*", "", draft.markdown, count=1).strip()
+    desc = draft.description.replace('"', "'")
+    triggers_yaml = "\n".join(f"  - {t}" for t in draft.triggers) if draft.triggers else f"  - {draft.slug}"
+    return "\n".join(
+        [
+            "---",
+            f"name: {draft.slug}",
+            "memory_type: procedural",
+            f'description: "{desc}"',
+            "triggers:",
+            triggers_yaml,
+            f"confidence: {draft.confidence:.2f}",
+            f"source_session: {draft.source_session}",
+            "---",
+            "",
+            body,
+            "",
+        ]
+    )
 
 
 def _format_for_cursor_mdc(draft: SkillDraft) -> str:
@@ -62,7 +87,12 @@ def install_skill_draft(
 ) -> tuple[DedupDecision, Path | None]:
     """Lint, dedup/merge, and install a distilled skill safely."""
     root = target_skills_root(project_dir, target)
-    content = _format_for_cursor_mdc(draft) if target == "cursor" else draft.markdown
+    if target == "cursor":
+        content = _format_for_cursor_mdc(draft)
+    elif target == "memoryagent":
+        content = _format_for_memoryagent(draft)
+    else:
+        content = draft.markdown
 
     # Hard quality & security gate before writing anything to disk
     lint = lint_skill_markdown(content)
