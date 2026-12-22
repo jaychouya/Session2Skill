@@ -63,31 +63,29 @@ flowchart LR
 
 ## Quick Start
 
-> One command · Safe dry-run by default · Zero external dependencies
+> One command · Safe dry-run by default · Auto-discovers **Claude Code** (`~/.claude/projects`) & **Cursor** (`state.vscdb`) · Zero external dependencies
 
 ```bash
-git clone https://github.com/jaychouya/Session2Skill.git
-cd Session2Skill
-pip install -e .
+# Option A: 1-line install directly from GitHub
+pip install git+https://github.com/jaychouya/Session2Skill.git
 
-# 1. Preview what will be distilled, redacted & merged (safe dry-run by default):
-session2skill examples
+# Option B: Zero-install run with uvx
+uvx --from git+https://github.com/jaychouya/Session2Skill.git session2skill --diff
 
-# Example output:
-# [DRY-RUN] Session2Skill (claude) - CREATE=1 | MERGE=0 | SKIP=0 | LOW_SIGNAL=1
-#           Context compression: ~440 -> ~200 tokens (54.5% saved)
-#
-#   [CREATE    ] score= 95 | claude_code_debugging_session.jsonl -> .claude/skills/docker-build-postgres-psycopg/SKILL.md (redacted 2)
-#   [LOW_SIGNAL] score=  0 | chitchat_noise_session.jsonl
+# 1. Preview what will be distilled, redacted & merged (safe dry-run + unified diff):
+session2skill examples --diff
 
 # 2. Actually write skills (also prints context token compression %):
 session2skill examples --apply --target claude
 # Supported targets: claude | cursor (.mdc) | hermes | windsurf | antigravity
 ```
 
-### 3 Focused Utility Commands
+### 4 Focused Utility Commands
 
 ```bash
+# View health table (lint score + token budget) of all installed skills:
+session2skill list --target claude
+
 # Audit any existing SKILL.md / .mdc for bloat, secret leaks & prompt injection:
 session2skill lint .claude/skills
 

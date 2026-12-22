@@ -1,34 +1,44 @@
-"""Occam's Razor CLI for Session2Skill.
+"""Occam's Razor CLI for Session2Skill v0.4.
 
 One default command handles 90% of usage safely (dry-run by default):
     session2skill [paths...]                  # Preview harvest plan (dry-run)
+    session2skill [paths...] --diff           # Inspect exact unified diff before writing
     session2skill [paths...] --apply          # Distill, redact, lint, dedup & install
 
-Three focused utility verbs cover the rest:
+Four focused utility verbs cover the rest:
+    session2skill list                        # Health table of installed skills (lint + tokens)
     session2skill lint <path>                 # 6-point quality & prompt-injection audit
     session2skill hook                        # Wire Claude Code Stop hook
     session2skill mcp                         # Run zero-dependency stdio MCP server
-
-Legacy explicit verbs (`scan`, `distill`, `install`, `sync`) remain supported.
 """
 
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
+import re
 import sys
 from dataclasses import asdict
 from pathlib import Path
 
 from session2skill import __version__
 from session2skill.distiller import distill_session
-from session2skill.installer import VALID_TARGETS, install_skill_draft, write_claude_hook
+from session2skill.installer import VALID_TARGETS, install_skill_draft, target_skills_root, write_claude_hook
 from session2skill.linter import lint_skill_markdown
 from session2skill.mcp_server import serve_stdio
-from session2skill.parsers import discover_session_files, parse_session_file
+from session2skill.parsers import default_session_roots, discover_session_files, parse_session_file
 from session2skill.scorer import score_session
 
-SUBCOMMANDS = {"lint", "hook", "mcp", "scan", "distill", "install", "sync"}
+SUBCOMMANDS = {"list", "lint", "hook", "mcp", "scan", "distill", "install", "sync"}
+
+
+def _build_unified_diff(dest: Path, proposed_text: str) -> str:
+    old_lines = dest.read_text(encoding="utf-8", errors="replace").splitlines() if dest.exists() else []
+    new_lines = proposed_text.splitlines()
+    from_label = str(dest) if dest.exists() else "/dev/null"
+    diff = difflib.unified_diff(old_lines, new_lines, fromfile=from_label, tofile=str(dest), lineterm="")
+    return "\n".join(diff)
 
 
 def _run_harvest(
@@ -42,11 +52,13 @@ def _run_harvest(
     base_url: str | None,
     model: str | None,
     apply_changes: bool,
+    show_diff: bool,
     as_json: bool,
 ) -> int:
     files = discover_session_files(paths or None, limit=limit)
     summary = {"CREATE": 0, "MERGE": 0, "SKIP": 0, "LOW_SIGNAL": 0}
     records = []
+    diffs: list[tuple[str, str]] = []
     total_raw_tok = 0
     total_skill_tok = 0
 
@@ -55,21 +67,31 @@ def _run_harvest(
         sc = score_session(trace, min_score=min_score)
         if not sc.worth_distilling:
             summary["LOW_SIGNAL"] += 1
-            records.append({"file": f.name, "score": sc.total, "action": "LOW_SIGNAL", "path": ""})
+            records.append({"file": f.name, "format": trace.source_format, "score": sc.total, "action": "LOW_SIGNAL", "path": ""})
             continue
+
         draft, _ = distill_session(trace, use_llm=use_llm, base_url=base_url, model=model)
-        decision, dest = install_skill_draft(
-            draft,
-            project_dir=project_dir,
-            target=target,
-            dry_run=not apply_changes,
-        )
+        # Capture pre-write diff if requested before modifying disk
+        pre_decision, pre_dest = install_skill_draft(draft, project_dir=project_dir, target=target, dry_run=True)
+        diff_text = ""
+        if show_diff and pre_dest is not None and pre_decision.action in ("CREATE", "MERGE"):
+            proposed = pre_decision.merged_markdown if pre_decision.action == "MERGE" else draft.markdown
+            diff_text = _build_unified_diff(pre_dest, proposed)
+
+        if apply_changes:
+            decision, dest = install_skill_draft(draft, project_dir=project_dir, target=target, dry_run=False)
+        else:
+            decision, dest = pre_decision, pre_dest
+
         summary[decision.action] = summary.get(decision.action, 0) + 1
         total_raw_tok += draft.raw_tokens
         total_skill_tok += draft.skill_tokens
+        if diff_text:
+            diffs.append((f.name, diff_text))
         records.append(
             {
                 "file": f.name,
+                "format": trace.source_format,
                 "slug": draft.slug,
                 "score": sc.total,
                 "action": decision.action,
@@ -101,7 +123,9 @@ def _run_harvest(
         return 0
 
     if not records:
-        print("No sessions found. Try: `session2skill examples` or pass a session path.")
+        checked = ", ".join(str(r) for r in default_session_roots()) or "~/.claude/projects, Cursor workspaceStorage"
+        print(f"No sessions found (checked: {checked}).")
+        print("Try: `session2skill examples --diff` or pass a path to your .jsonl / .md / state.vscdb file.")
         return 0
 
     mode_tag = "[APPLIED]" if apply_changes else "[DRY-RUN]"
@@ -116,15 +140,57 @@ def _run_harvest(
         suffix = f" -> {rec['path']}" if rec["path"] else ""
         red = f" (redacted {rec['redacted']})" if rec.get("redacted") else ""
         print(f"  [{rec['action']:10s}] score={rec['score']:3d} | {rec['file']}{suffix}{red}")
+
+    if diffs:
+        print("\n--- Proposed SKILL Diff ---")
+        for fname, dtext in diffs:
+            print(f"\n# Source: {fname}")
+            print(dtext)
+
     if not apply_changes and (summary["CREATE"] or summary["MERGE"]):
-        print("\nRun again with `--apply` to write these skills.")
+        hint = "--apply" if show_diff else "--diff` to inspect changes or `--apply"
+        print(f"\nRun again with `{hint}` to write these skills.")
+    return 0
+
+
+def _cmd_list(args: argparse.Namespace) -> int:
+    """List installed skills in the project with lint health, token cost & triggers."""
+    root = Path(args.path) if args.path else target_skills_root(args.project_dir, args.target)
+    if not root.exists():
+        print(f"No skills directory found at {root}. Run `session2skill --apply --target {args.target}` first.")
+        return 0
+
+    files = sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in (".md", ".mdc"))
+    if not files:
+        print(f"No installed skills in {root}.")
+        return 0
+
+    rows = []
+    total_tokens = 0
+    for f in files:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        rep = lint_skill_markdown(text)
+        total_tokens += rep.est_tokens
+        name = f.parent.name if f.name.lower() == "skill.md" else f.stem
+        desc_m = re.search(r'(?m)^description\s*:\s*"?([^"\n]+)"?', text)
+        desc = desc_m.group(1).strip() if desc_m else ""
+        rows.append({"name": name, "status": rep.status, "score": rep.score, "tokens": rep.est_tokens, "path": str(f), "description": desc})
+
+    if args.json:
+        print(json.dumps({"root": str(root), "count": len(rows), "total_tokens": total_tokens, "skills": rows}, ensure_ascii=False, indent=2))
+        return 0
+
+    print(f"Installed skills in {root} ({len(rows)} skill(s), ~{total_tokens} tokens total):\n")
+    for r in rows:
+        print(f"  [{r['status']:4s}] {r['score']:3d}/100 | ~{r['tokens']:4d} tok | {r['name']}")
+        if r["description"]:
+            print(f"         {r['description'][:95]}")
     return 0
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
     files = discover_session_files(args.paths or None, limit=args.limit)
-    rows = [(f, parse_session_file(f)) for f in files]
-    scored = [(f, t, score_session(t, min_score=args.min_score)) for f, t in rows]
+    scored = [(f, t, score_session(t, min_score=args.min_score)) for f in files for t in [parse_session_file(f)]]
     scored.sort(key=lambda item: item[2].total, reverse=True)
 
     if args.json:
@@ -144,9 +210,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
-    for f, _, sc in scored:
+    for f, t, sc in scored:
         badge = "[DISTILL]" if sc.worth_distilling else "[SKIP]   "
-        print(f"  {badge} score={sc.total:3d}/100 | cmds={sc.command_count:2d} | {f.name}")
+        print(f"  {badge} score={sc.total:3d}/100 | {t.source_format:12s} | cmds={sc.command_count:2d} | {f.name}")
     return 0
 
 
@@ -227,7 +293,8 @@ def _build_default_parser() -> argparse.ArgumentParser:
         description="Distill AI coding sessions into redacted, linted, deduplicated SKILL.md playbooks (dry-run by default).",
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    p.add_argument("paths", nargs="*", help="Session files or folders (default: auto-discover local agent logs)")
+    p.add_argument("paths", nargs="*", help="Session files or folders (default: auto-discover Claude Code, Cursor, Codex & Hermes)")
+    p.add_argument("--diff", action="store_true", help="Print unified diff of proposed CREATE/MERGE skill changes")
     p.add_argument("--apply", action="store_true", help="Write CREATE/MERGE changes to disk (default is dry-run)")
     p.add_argument("--dry-run", action="store_true", help="Explicitly preview without writing (default)")
     p.add_argument("--target", choices=VALID_TARGETS, default="claude", help="Target IDE/agent (default: claude)")
@@ -246,6 +313,13 @@ def _build_subcommand_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p_list = sub.add_parser("list", help="Show health table of installed skills (lint score + token budget)")
+    p_list.add_argument("path", nargs="?", help="Optional explicit skills directory")
+    p_list.add_argument("--target", choices=VALID_TARGETS, default="claude")
+    p_list.add_argument("--project-dir", default=".")
+    p_list.add_argument("--json", action="store_true")
+    p_list.set_defaults(func=_cmd_list)
+
     p_lint = sub.add_parser("lint", help="Audit SKILL.md / .mdc files for quality, bloat, secrets & prompt injection")
     p_lint.add_argument("path")
     p_lint.add_argument("--json", action="store_true")
@@ -258,7 +332,6 @@ def _build_subcommand_parser() -> argparse.ArgumentParser:
     p_mcp = sub.add_parser("mcp", help="Run zero-dependency JSON-RPC 2.0 stdio MCP server")
     p_mcp.set_defaults(func=lambda _a: serve_stdio())
 
-    # Backward-compatible explicit subcommands
     p_sync = sub.add_parser("sync", help="Alias for default harvest command (applies unless --dry-run)")
     p_sync.add_argument("paths", nargs="*")
     p_sync.add_argument("--target", choices=VALID_TARGETS, default="claude")
@@ -268,13 +341,15 @@ def _build_subcommand_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--llm", action="store_true")
     p_sync.add_argument("--base-url")
     p_sync.add_argument("--model")
+    p_sync.add_argument("--diff", action="store_true")
     p_sync.add_argument("--dry-run", action="store_true")
     p_sync.add_argument("--json", action="store_true")
     p_sync.set_defaults(
         func=lambda a: _run_harvest(
             paths=a.paths, target=a.target, project_dir=a.project_dir,
             min_score=a.min_score, limit=a.limit, use_llm=a.llm,
-            base_url=a.base_url, model=a.model, apply_changes=not a.dry_run, as_json=a.json,
+            base_url=a.base_url, model=a.model, apply_changes=not a.dry_run,
+            show_diff=bool(a.diff), as_json=a.json,
         )
     )
 
@@ -327,6 +402,7 @@ def main(argv: list[str] | None = None) -> int:
         base_url=args.base_url,
         model=args.model,
         apply_changes=bool(args.apply) and not bool(args.dry_run),
+        show_diff=bool(args.diff),
         as_json=args.json,
     )
 

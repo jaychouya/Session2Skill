@@ -20,6 +20,20 @@ from session2skill.redactor import redact_text
 from session2skill.scorer import extract_golden_spine, score_session
 
 
+def _clean_title(problem: str, fallback: str) -> str:
+    """Turn the opening problem sentence into a concise, human-readable H1 title."""
+    cleaned = re.sub(r"(?i)\s*(?:help me fix it\.?|please help\.?|thanks!?|请帮我解决|帮我修一下|谢谢[！!]?)\s*$", "", problem).strip()
+    cleaned = cleaned.rstrip(".。!！?？")
+    if 6 <= len(cleaned) <= 78:
+        return cleaned
+    if len(cleaned) > 78:
+        return cleaned[:75].rstrip() + "..."
+    return fallback.replace("-", " ").title()
+
+
+def _clean_pitfall(raw: str) -> str:
+    """Avoid stuttering prefixes like `Error encountered: Error:`."""
+    return re.sub(r"(?i)failing with:\s*error:\s*", "failing with: ", raw).replace("Error encountered: Error: ", "Error encountered: ")
 def make_slug(text: str, fallback: str = "distilled-skill") -> str:
     ascii_words = re.findall(r"[a-zA-Z0-9]+", text.lower())
     if ascii_words:
@@ -41,13 +55,16 @@ def _render_heuristic_markdown(
 ) -> str:
     trigger_yaml = "\n".join(f"  - {t}" for t in triggers) if triggers else "  - troubleshooting"
     pitfall_lines = (
-        "\n".join(f"- {p}" for p in spine.pitfalls)
+        "\n".join(f"- {_clean_pitfall(p)}" for p in spine.pitfalls)
         if spine.pitfalls
         else "- Verify prerequisites and environment state before applying changes."
     )
+    # Avoid duplicating verification commands verbatim inside Verified Procedure
+    verify_set = {v.strip() for v in spine.verification_commands}
+    deduped_steps = [s for s in spine.verified_steps if s.strip().removeprefix("Run `").removesuffix("`") not in verify_set]
     step_lines = (
-        "\n".join(f"{i}. {s}" for i, s in enumerate(spine.verified_steps, start=1))
-        if spine.verified_steps
+        "\n".join(f"{i}. {s}" for i, s in enumerate(deduped_steps, start=1))
+        if deduped_steps
         else "1. Reproduce the issue minimally.\n2. Apply the verified fix.\n3. Re-run checks to confirm resolution."
     )
     verify_lines = (
@@ -161,7 +178,7 @@ def distill_session(
     )
 
     slug = custom_slug or make_slug(" ".join(clean_spine.keywords[:4]) or clean_problem, fallback=trace.session_id)
-    title = slug.replace("-", " ").title()
+    title = _clean_title(clean_problem, slug)
     description = f"Verified procedure for: {clean_problem[:110]}"
     triggers = clean_spine.keywords[:5] or [slug]
     confidence = round(min(0.98, max(0.35, val_score.total / 100.0)), 2)

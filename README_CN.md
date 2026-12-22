@@ -31,7 +31,7 @@
 3. **密钥泄露风险**：排障日志里往往夹杂 `sk-*` Key、数据库密码、邮箱和本机用户名路径，直接提交 Git 非常危险。
 
 **Session2Skill** 从第一性原理设计了 **零外部依赖的 5 阶段程序性记忆流水线**：
-1. **多宿主会话解析器**：原生解析 Claude Code JSONL (`~/.claude/projects/*/*.jsonl`)、Codex/通用 JSONL 与 Markdown 对话导出；
+1. **多宿主会话解析器**：原生解析 Claude Code JSONL (`~/.claude/projects/*/*.jsonl`)、**Cursor 本地 SQLite 会话库 (`state.vscdb`，只读安全解析)**、Codex / Hermes 与 Markdown 导出；
 2. **价值评分器（0–100）**：自动识别 **“报错踩坑 → 迭代试错 → 验证通过”** 黄金轨迹，直接过滤闲聊与烂尾死路；
 3. **前置脱敏防火墙**：在任何文本发往 LLM 或落盘之前，自动抹除 API Key、GitHub Token、数据库密码、邮箱与本机用户路径；
 4. **双模式蒸馏器**：支持 **$0 成本离线启发式蒸馏**，也支持 `--llm` 接入任意 OpenAI 兼容模型（DeepSeek / OpenAI / 通义千问 / Ollama）精炼；
@@ -56,24 +56,29 @@
 
 ## 快速开始
 
-> 奥卡姆剃刀设计：1 条默认安全演练主命令 · 纯 Python 标准库零依赖
+> 奥卡姆剃刀设计：1 行安装 · 默认安全演练 + `--diff` 预览 · 自动发现 Claude Code 与 Cursor 会话 · 零依赖
 
 ```bash
-git clone https://github.com/jaychouya/Session2Skill.git
-cd Session2Skill
-pip install -e .
+# 方式 A：一行直装（无需手动 clone）
+pip install git+https://github.com/jaychouya/Session2Skill.git
 
-# 1. 默认安全演练（不写盘），直接看哪些会话值得蒸馏 + 预计节省多少 Token：
-session2skill examples
+# 方式 B：用 uvx 零安装直接跑
+uvx --from git+https://github.com/jaychouya/Session2Skill.git session2skill --diff
+
+# 1. 默认安全演练 + 查看即将新增/合并的完整 Unified Diff（不写盘）：
+session2skill examples --diff
 
 # 2. 确认无误后加 --apply 一键脱敏、质检、去重合并并写入技能库：
 session2skill examples --apply --target claude
 # 支持目标：claude | cursor (.mdc) | hermes | windsurf | antigravity
 
-# 3. 审计任意已有技能目录（防 Token 膨胀、密钥泄露、零宽隐形字符与 Prompt 注入）：
+# 3. 一眼查看当前项目所有已装技能的健康度与 Token 占用总账：
+session2skill list --target claude
+
+# 4. 审计任意已有技能目录（防 Token 膨胀、密钥泄露、零宽隐形字符与 Prompt 注入）：
 session2skill lint .claude/skills
 
-# 4. 为当前项目装入 Claude Code Stop Hook：
+# 5. 为当前项目装入 Claude Code Stop Hook：
 session2skill hook --project-dir .
 ```
 

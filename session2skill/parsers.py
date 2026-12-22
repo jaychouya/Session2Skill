@@ -1,15 +1,19 @@
 """Stage 1: Multi-host session log parsers & local session auto-discovery.
 
-First-principles upgrade:
-- Pairs Claude Code `tool_use.id` <-> `tool_result.tool_use_id` across turns so
-  every ToolEvent knows BOTH the exact command executed AND whether it failed
-  or succeeded (preventing failed commands from leaking into Verified Procedure).
+Supports:
+  1. Claude Code JSONL transcripts (`~/.claude/projects/*/*.jsonl`) with `tool_use_id` pairing
+  2. Cursor local SQLite workspace history (`state.vscdb` via stdlib `sqlite3`, read-only)
+  3. Codex / Hermes / Antigravity / Generic JSONL transcripts
+  4. Exported Markdown transcripts (`## User` / `**Cursor**` / `## Assistant`)
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import sqlite3
+import sys
 from pathlib import Path
 from typing import Iterable
 
@@ -34,6 +38,9 @@ ERROR_MARKERS = (
     "401 ",
     "403 ",
     "500 ",
+    "报错",
+    "失败",
+    "超时",
 )
 
 
@@ -83,21 +90,18 @@ def _extract_claude_content(
             is_err = bool(block.get("is_error")) or looks_like_error(out_clean)
             ref_id = str(block.get("tool_use_id", "")).strip()
             if ref_id and ref_id in pending_tools:
-                # Attach result directly onto the originating tool_use event
                 orig = pending_tools.pop(ref_id)
                 orig.output = out_clean
                 orig.is_error = is_err
                 tools.append(ToolEvent(name=orig.name, command=orig.command, output=out_clean, is_error=is_err))
+            elif pending_tools:
+                last_key = next(reversed(pending_tools))
+                orig = pending_tools.pop(last_key)
+                orig.output = out_clean
+                orig.is_error = is_err
+                tools.append(ToolEvent(name=orig.name, command=orig.command, output=out_clean, is_error=is_err))
             else:
-                # Fallback: pair with most recent unpaired tool_use if single-threaded
-                if pending_tools:
-                    last_key = next(reversed(pending_tools))
-                    orig = pending_tools.pop(last_key)
-                    orig.output = out_clean
-                    orig.is_error = is_err
-                    tools.append(ToolEvent(name=orig.name, command=orig.command, output=out_clean, is_error=is_err))
-                else:
-                    tools.append(ToolEvent(name="tool_result", output=out_clean, is_error=is_err))
+                tools.append(ToolEvent(name="tool_result", output=out_clean, is_error=is_err))
     return "\n".join(text_parts).strip(), tools
 
 
@@ -163,6 +167,67 @@ def parse_jsonl_session(path: Path) -> SessionTrace:
     )
 
 
+def parse_cursor_vscdb(path: Path) -> SessionTrace:
+    """Safely read Cursor workspaceStorage `state.vscdb` (SQLite read-only) into a SessionTrace."""
+    turns: list[Turn] = []
+    uri = f"file:{path.as_posix()}?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=2.0)
+    except sqlite3.Error:
+        conn = sqlite3.connect(str(path), timeout=2.0)
+
+    try:
+        cur = conn.cursor()
+        # Cursor stores chat tabs / composer history in ItemTable under keys like
+        # `workbench.panel.aichat.view.aichat.chatdata` or `composer.composerData`.
+        cur.execute(
+            "SELECT key, value FROM ItemTable "
+            "WHERE key LIKE '%aichat.chatdata%' OR key LIKE '%composerData%' OR key LIKE '%aiService.generations%'"
+        )
+        for _key, raw_val in cur.fetchall():
+            if not raw_val:
+                continue
+            text_val = raw_val.decode("utf-8", errors="replace") if isinstance(raw_val, bytes) else str(raw_val)
+            try:
+                data = json.loads(text_val)
+            except json.JSONDecodeError:
+                continue
+            _collect_cursor_messages(data, turns)
+    except sqlite3.Error:
+        pass
+    finally:
+        conn.close()
+
+    return SessionTrace(
+        session_id=f"cursor-{path.parent.name[:12]}",
+        source_path=str(path),
+        source_format="cursor_vscdb",
+        turns=turns,
+    )
+
+
+def _collect_cursor_messages(node: object, turns: list[Turn]) -> None:
+    """Recursively extract user/assistant bubbles from Cursor JSON blobs."""
+    if isinstance(node, list):
+        for item in node:
+            _collect_cursor_messages(item, turns)
+        return
+    if not isinstance(node, dict):
+        return
+
+    # Cursor bubble shape: {"type": "user"|"ai"|1|2, "text"|"rawText": "..."}
+    raw_type = node.get("type") or node.get("role")
+    msg_text = node.get("text") or node.get("rawText") or node.get("markdown") or node.get("textDescription")
+    if isinstance(msg_text, str) and msg_text.strip() and raw_type in ("user", "human", "ai", "assistant", "bot", 1, 2):
+        role = "user" if raw_type in ("user", "human", 1) else "assistant"
+        turns.append(Turn(role=role, text=msg_text.strip()))
+        return
+
+    for key in ("tabs", "bubbles", "conversation", "messages", "allComposers"):
+        if key in node:
+            _collect_cursor_messages(node[key], turns)
+
+
 _MD_ROLE_RE = re.compile(r"(?im)^(?:#{1,3}\s*|\*\*)(user|human|assistant|ai|claude|cursor)(?:\*\*)?\s*:?\s*$")
 
 
@@ -196,13 +261,15 @@ def parse_session_file(path: str | Path) -> SessionTrace:
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"Session file not found: {p}")
+    if p.suffix.lower() == ".vscdb":
+        return parse_cursor_vscdb(p)
     if p.suffix.lower() in (".md", ".markdown", ".txt"):
         return parse_markdown_session(p)
     return parse_jsonl_session(p)
 
 
 def default_session_roots() -> list[Path]:
-    """Return standard local session directories across Claude Code & common AI IDEs."""
+    """Return standard local session directories across Claude Code, Cursor, Codex & Hermes."""
     home = Path.home()
     candidates = [
         home / ".claude" / "projects",
@@ -210,6 +277,16 @@ def default_session_roots() -> list[Path]:
         home / ".hermes" / "sessions",
         home / ".gemini" / "antigravity" / "brain",
     ]
+    # Real Cursor workspaceStorage directories per OS
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            candidates.append(Path(appdata) / "Cursor" / "User" / "workspaceStorage")
+    elif sys.platform == "darwin":
+        candidates.append(home / "Library" / "Application Support" / "Cursor" / "User" / "workspaceStorage")
+    else:
+        candidates.append(home / ".config" / "Cursor" / "User" / "workspaceStorage")
+
     return [c for c in candidates if c.exists()]
 
 
@@ -223,7 +300,7 @@ def discover_session_files(paths: Iterable[str | Path] | None = None, limit: int
         if root.is_file():
             found.append(root)
             continue
-        for ext in ("*.jsonl", "*.md"):
+        for ext in ("*.jsonl", "*.md", "state.vscdb"):
             for item in root.rglob(ext):
                 if item.name.lower() in ("readme.md", "readme_cn.md", "skill.md", "claude.md", "agents.md", "sample_output_skill.md"):
                     continue

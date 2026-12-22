@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from session2skill.cli import main as cli_main
@@ -62,6 +64,47 @@ class TestParsersAndScorer(unittest.TestCase):
         sc = score_session(trace)
         self.assertFalse(sc.worth_distilling)
         self.assertLess(sc.total, 30)
+
+    def test_cursor_sqlite_vscdb_parser(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "workspace_abc123"
+            ws.mkdir()
+            db_path = ws / "state.vscdb"
+            conn = sqlite3.connect(str(db_path))
+            conn.execute("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+            chat_blob = {
+                "tabs": [
+                    {
+                        "bubbles": [
+                            {"type": "user", "text": "Fix uvicorn reload permission error on Windows"},
+                            {"type": "ai", "text": "Error: EPERM permission denied on watchfiles.\n- Run `pip install watchfiles` and `uvicorn app:app --reload`.\n- Verified server started, all tests passed."},
+                            {"type": "user", "text": "Thanks, works now!"},
+                            {"type": "ai", "text": "Confirmed fixed and verified."},
+                        ]
+                    }
+                ]
+            }
+            conn.execute(
+                "INSERT INTO ItemTable (key, value) VALUES (?, ?)",
+                ("workbench.panel.aichat.view.aichat.chatdata", json.dumps(chat_blob)),
+            )
+            conn.commit()
+            conn.close()
+
+            trace = parse_session_file(db_path)
+            self.assertEqual(trace.source_format, "cursor_vscdb")
+            self.assertEqual(len(trace.turns), 4)
+            sc = score_session(trace)
+            self.assertTrue(sc.worth_distilling)
+            self.assertTrue(sc.struggle_to_fix)
+
+    def test_chinese_session_distillation_and_clean_title(self) -> None:
+        trace = parse_session_file(EXAMPLES_DIR / "zh_windows_proxy_session.jsonl")
+        draft, sc = distill_session(trace, use_llm=False)
+        self.assertTrue(sc.worth_distilling)
+        self.assertTrue(sc.struggle_to_fix)
+        self.assertNotIn("帮我修一下", draft.name)
+        self.assertEqual(lint_skill_markdown(draft.markdown).status, "PASS")
 
     def test_markdown_transcript_parser(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -181,11 +224,23 @@ class TestMcpServerAndCli(unittest.TestCase):
         self.assertEqual(len(out.getvalue().splitlines()), 1)
 
         with tempfile.TemporaryDirectory() as tmp:
-            # Default Occam's Razor CLI: dry-run by default, then --apply to hermes & claude
-            self.assertEqual(cli_main([str(EXAMPLES_DIR), "--project-dir", tmp]), 0)
+            # Default Occam's Razor CLI: --diff preview writes nothing, shows unified diff
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(cli_main([str(EXAMPLES_DIR), "--diff", "--project-dir", tmp]), 0)
+            self.assertIn("--- Proposed SKILL Diff ---", buf.getvalue())
             self.assertFalse((Path(tmp) / ".claude" / "skills").exists())
+
+            # --apply writes to hermes & claude, then `list` & `lint` inspect health
             self.assertEqual(cli_main([str(EXAMPLES_DIR), "--apply", "--target", "hermes", "--project-dir", tmp]), 0)
             self.assertEqual(cli_main(["lint", str(Path(tmp) / ".hermes" / "skills")]), 0)
+            list_buf = io.StringIO()
+            with redirect_stdout(list_buf):
+                self.assertEqual(cli_main(["list", "--target", "hermes", "--project-dir", tmp, "--json"]), 0)
+            list_data = json.loads(list_buf.getvalue())
+            self.assertGreaterEqual(list_data["count"], 2)
+            self.assertGreater(list_data["total_tokens"], 50)
+
             self.assertEqual(cli_main(["sync", str(EXAMPLES_DIR), "--target", "claude", "--project-dir", tmp]), 0)
             self.assertEqual(cli_main(["lint", str(Path(tmp) / ".claude" / "skills")]), 0)
 
