@@ -179,6 +179,7 @@ class TestDedupAndInstaller(unittest.TestCase):
             dec = check_overlap(incoming, Path(tmp) / ".claude" / "skills", skip_threshold=0.98, merge_threshold=0.35)
             self.assertEqual(dec.action, "MERGE")
             self.assertIn("POSTGRES_HOST_AUTH_METHOD=trust", dec.merged_markdown)
+            self.assertIn("merged_count: 2", dec.merged_markdown)
             self.assertNotIn("## Learned Updates", dec.merged_markdown)
 
             # Cursor target
@@ -195,7 +196,7 @@ class TestDedupAndInstaller(unittest.TestCase):
 
 
 class TestMcpServerAndCli(unittest.TestCase):
-    def test_mcp_exposes_5_tools_including_lint_skill(self) -> None:
+    def test_mcp_exposes_6_tools_including_lint_and_eval(self) -> None:
         ping_resp = handle_rpc_request({"jsonrpc": "2.0", "id": 99, "method": "ping"})
         assert ping_resp is not None
         self.assertEqual(ping_resp["result"], {})
@@ -203,7 +204,10 @@ class TestMcpServerAndCli(unittest.TestCase):
         list_resp = handle_rpc_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         assert list_resp is not None
         names = [t["name"] for t in list_resp["result"]["tools"]]
-        self.assertEqual(names, ["scan_sessions", "distill_session", "lint_skill", "check_skill_overlap", "install_skill"])
+        self.assertEqual(
+            names,
+            ["scan_sessions", "distill_session", "lint_skill", "check_skill_overlap", "eval_skills", "install_skill"],
+        )
 
         lint_resp = handle_rpc_request(
             {
@@ -243,6 +247,25 @@ class TestMcpServerAndCli(unittest.TestCase):
 
             self.assertEqual(cli_main(["sync", str(EXAMPLES_DIR), "--target", "claude", "--project-dir", tmp]), 0)
             self.assertEqual(cli_main(["lint", str(Path(tmp) / ".claude" / "skills")]), 0)
+
+            # Cross-agent convert: claude -> cursor (.mdc)
+            self.assertEqual(cli_main(["convert", "--from", "claude", "--to", "cursor", "--project-dir", tmp]), 0)
+            self.assertTrue(any(p.suffix == ".mdc" for p in (Path(tmp) / ".cursor" / "rules").glob("*")))
+
+            # Trigger Precision / Recall Eval (<50ms, $0)
+            eval_buf = io.StringIO()
+            with redirect_stdout(eval_buf):
+                self.assertEqual(cli_main(["eval", "--target", "claude", "--project-dir", tmp, "--sessions-dir", str(EXAMPLES_DIR), "--json"]), 0)
+            eval_data = json.loads(eval_buf.getvalue())
+            self.assertGreaterEqual(eval_data["precision"], 0.9)
+            self.assertGreaterEqual(eval_data["recall"], 0.9)
+            self.assertEqual(eval_data["false_trigger_rate"], 0.0)
+
+            # One-command zero-config onboarding (`init`)
+            self.assertEqual(cli_main(["init", "--target", "all", "--project-dir", tmp]), 0)
+            self.assertTrue((Path(tmp) / ".mcp.json").exists())
+            self.assertTrue((Path(tmp) / ".cursor" / "mcp.json").exists())
+            self.assertTrue((Path(tmp) / ".claude" / "settings.local.json").exists())
 
 
 if __name__ == "__main__":

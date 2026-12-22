@@ -19,6 +19,7 @@ from typing import Any, TextIO
 from session2skill import __version__
 from session2skill.dedup import check_overlap
 from session2skill.distiller import distill_session
+from session2skill.evaluator import evaluate_skill_triggers
 from session2skill.installer import VALID_TARGETS, install_skill_draft
 from session2skill.linter import lint_skill_markdown
 from session2skill.models import SkillDraft
@@ -71,6 +72,19 @@ TOOLS_SPEC = [
             "properties": {
                 "skill_markdown": {"type": "string", "description": "Candidate SKILL.md text."},
                 "skills_dir": {"type": "string", "description": "Target directory containing existing skills."},
+            },
+        },
+    },
+    {
+        "name": "eval_skills",
+        "description": "Evaluate installed skills for Trigger Precision, Recall, F1 & False-Trigger Rate against positive and negative probes ($0, sub-second).",
+        "inputSchema": {
+            "type": "object",
+            "required": ["skills_dir"],
+            "properties": {
+                "skills_dir": {"type": "string", "description": "Directory containing installed SKILL.md / .mdc files."},
+                "sessions_dir": {"type": "string", "description": "Optional directory of session files to derive real probes."},
+                "threshold": {"type": "number", "default": 0.35},
             },
         },
     },
@@ -139,6 +153,14 @@ def dispatch_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "check_skill_overlap":
         decision = check_overlap(arguments["skill_markdown"], arguments["skills_dir"])
         return asdict(decision)
+
+    if name == "eval_skills":
+        rep = evaluate_skill_triggers(
+            arguments["skills_dir"],
+            arguments.get("sessions_dir"),
+            threshold=float(arguments.get("threshold", 0.35)),
+        )
+        return asdict(rep)
 
     if name == "install_skill":
         slug = str(arguments["slug"])

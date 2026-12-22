@@ -8,7 +8,7 @@
 [![CI](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero_stdlib_only-brightgreen.svg)](#quick-start)
-[![MCP Server](https://img.shields.io/badge/MCP-5_Stdio_Tools-purple.svg)](#mcp-server-claude-code--cursor)
+[![MCP Server](https://img.shields.io/badge/MCP-6_Stdio_Tools-purple.svg)](#mcp-server-claude-code--cursor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [English](./README.md) · [简体中文](./README_CN.md) · [Companion: MemoryAgent](https://github.com/jaychouya/MemoryAgent)
@@ -34,11 +34,11 @@ Naive "chat-to-skill" scripts fail in practice for three reasons:
 
 ## How Session2Skill Compares (2026 Ecosystem)
 
-| Project | Best At | Friction / Trade-off | **Session2Skill v0.3** |
+| Project | Best At | Friction / Trade-off | **Session2Skill v0.5** |
 | :--- | :--- | :--- | :--- |
-| **[NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)** | Built-in self-evolving agent runtime | Requires switching to the full Hermes runtime | Works alongside **any** agent you already use — including **Claude Code, Cursor, Hermes, Windsurf & Antigravity** |
-| **[sybil-solutions/skill-distill](https://github.com/sybil-solutions/skill-distill)** | Teacher–student tmux skill eval loops | Heavy setup (tmux + frontier teacher + student API cost) | **Zero external deps · `$0` offline mode** (or optional `--llm`), runs in <1s |
-| **[alirezarezvani/claude-skills](https://github.com/alirezarezvani/claude-skills)** | Cross-agent skill conversion & registry | Converts existing skills; doesn't mine raw debug logs | Mines raw sessions via **`tool_use_id` error pairing**, strips secrets, lints prompt-injection & merges sections |
+| **[NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)** | Built-in self-evolving agent runtime | Requires switching to the full Hermes runtime | Works alongside **any** agent (**Claude Code · Cursor `state.vscdb` · Hermes · Windsurf · Antigravity**) + `merged_count` lifecycle tracking |
+| **[sybil-solutions/skill-distill](https://github.com/sybil-solutions/skill-distill)** | Teacher–student tmux skill eval loops | Heavy setup (tmux + frontier teacher + student API cost) | **Zero deps · `$0` offline distillation + sub-second Trigger Precision/Recall `eval`** (or optional `--llm`) |
+| **[alirezarezvani/claude-skills](https://github.com/alirezarezvani/claude-skills)** | Cross-agent skill conversion & registry | Converts existing skills; doesn't mine raw debug logs | **Both** mines raw logs (`tool_use_id` error pairing) **AND** converts across hosts (`session2skill convert --from claude --to cursor`) |
 
 **One principle (Occam's Razor):** *One safe dry-run command. Zero dependencies. Zero secret leaks. Zero Skill Rot.*
 
@@ -80,28 +80,28 @@ session2skill examples --apply --target claude
 # Supported targets: claude | cursor (.mdc) | hermes | windsurf | antigravity
 ```
 
-### 4 Focused Utility Commands
+### Power Commands (Zero Config · Eval · Cross-Agent Bridge)
 
 ```bash
-# View health table (lint score + token budget) of all installed skills:
+# 1-command onboarding: writes .mcp.json, .cursor/mcp.json & Claude Stop hook:
+session2skill init --target all
+
+# Sub-second ($0) Trigger Precision / Recall / False-Trigger evaluation:
+session2skill eval --target claude --sessions-dir examples
+
+# Port skills across agent hosts (claude <-> cursor <-> hermes <-> windsurf <-> antigravity):
+session2skill convert --from claude --to cursor
+
+# View health table (lint score, merge count & token budget) or audit for prompt injection:
 session2skill list --target claude
-
-# Audit any existing SKILL.md / .mdc for bloat, secret leaks & prompt injection:
 session2skill lint .claude/skills
-
-# Auto-preview after every Claude Code session ends (Stop Hook):
-session2skill hook --project-dir .
-
-# Refine with any OpenAI-compatible model (DeepSeek / OpenAI / Qwen / Ollama):
-export SESSION2SKILL_API_KEY="sk-..."
-session2skill --apply --llm --model deepseek-chat
 ```
 
 ---
 
 ## MCP Server (Claude Code / Cursor)
 
-Session2Skill ships with a **pure Python stdlib JSON-RPC 2.0 stdio MCP server** exposing **5 live tools** (`scan_sessions`, `distill_session`, `lint_skill`, `check_skill_overlap`, `install_skill`).
+Session2Skill ships with a **pure Python stdlib JSON-RPC 2.0 stdio MCP server** exposing **6 live tools** (`scan_sessions`, `distill_session`, `lint_skill`, `check_skill_overlap`, `eval_skills`, `install_skill`).
 
 Add to `.mcp.json` or `.cursor/mcp.json`:
 

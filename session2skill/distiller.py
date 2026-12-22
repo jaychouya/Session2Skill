@@ -12,6 +12,7 @@ import json
 import os
 import re
 import urllib.request
+from datetime import date
 from typing import Any
 
 from session2skill.linter import estimate_tokens
@@ -73,6 +74,7 @@ def _render_heuristic_markdown(
         else "- Confirm the original error no longer reproduces and all checks pass."
     )
 
+    today = date.today().isoformat()
     return "\n".join(
         [
             "---",
@@ -81,6 +83,9 @@ def _render_heuristic_markdown(
             "triggers:",
             trigger_yaml,
             f"confidence: {confidence:.2f}",
+            "merged_count: 1",
+            f"created_at: {today}",
+            f"updated_at: {today}",
             f"source_session: {source_session}",
             "---",
             "",

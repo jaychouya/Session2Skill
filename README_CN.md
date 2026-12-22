@@ -8,7 +8,7 @@
 [![CI](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero_stdlib_only-brightgreen.svg)](#快速开始)
-[![MCP Server](https://img.shields.io/badge/MCP-5_Stdio_Tools-purple.svg)](#接入-claude-code--cursor-mcp)
+[![MCP Server](https://img.shields.io/badge/MCP-6_Stdio_Tools-purple.svg)](#接入-claude-code--cursor-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [English](./README.md) · [简体中文](./README_CN.md) · [姊妹项目：MemoryAgent](https://github.com/jaychouya/MemoryAgent)
@@ -48,11 +48,11 @@
 
 ## 2026 市面同类产品对比（为什么更轻更锋利？）
 
-| 同类产品 | 核心特点 | 痛点与局限 | **Session2Skill v0.3** |
+| 同类产品 | 核心特点 | 痛点与局限 | **Session2Skill v0.5** |
 | :--- | :--- | :--- | :--- |
-| **NousResearch/hermes-agent** | 内置自进化技能闭环 | 必须整套迁入 Hermes 运行时 | 寄生你现有任意工具：**Claude Code / Cursor / Hermes / Windsurf / Antigravity** |
-| **sybil-solutions/skill-distill** | Teacher–Student 多轮 tmux 评测蒸馏 | 配置重、持续烧大模型 Token | **零外部依赖 · `$0` 离线秒级蒸馏**（也支持 `--llm` 精炼），自动输出 Token 压缩率 |
-| **alirezarezvani/claude-skills** | 跨端技能转换与仓库同步 | 只搬运现成技能，不从排障日志挖掘 | 原生 `tool_use_id` 报错配对 + 前置脱敏 + 6 项防注入 Linter + 章节级去重合并 |
+| **NousResearch/hermes-agent** | 内置自进化技能闭环 | 必须整套迁入 Hermes 运行时 | 寄生任意现有工具（**Claude Code / Cursor `state.vscdb` / Hermes / Windsurf / Antigravity**）+ 生命周期追踪 |
+| **sybil-solutions/skill-distill** | Teacher–Student 多轮 tmux 评测蒸馏 | 配置重、持续烧大模型 Token | **零依赖 · `$0` 离线蒸馏 + 毫秒级 Trigger 精确率/召回率评测（`eval`）**（也支持 `--llm`） |
+| **alirezarezvani/claude-skills** | 跨端技能转换与仓库同步 | 只搬运现成技能，不从排障日志挖掘 | **既能**挖排障日志（`tool_use_id` 配对 + 脱敏 + 防注入 Linter），**又能**一键跨端互转（`convert`） |
 
 ## 快速开始
 
@@ -72,21 +72,25 @@ session2skill examples --diff
 session2skill examples --apply --target claude
 # 支持目标：claude | cursor (.mdc) | hermes | windsurf | antigravity
 
-# 3. 一眼查看当前项目所有已装技能的健康度与 Token 占用总账：
+# 3. 一键接入当前项目（自动写好 .mcp.json、.cursor/mcp.json 与 Claude Stop Hook）：
+session2skill init --target all
+
+# 4. 毫秒级零成本评测技能触发精确率 / 召回率 / 误触发率：
+session2skill eval --target claude --sessions-dir examples
+
+# 5. 一键跨端转换技能（例如把 Claude Code 技能库同步到 Cursor .mdc 或 Hermes）：
+session2skill convert --from claude --to cursor
+
+# 6. 查看技能健康度、合并次数与 Token 总账 / 安全审计：
 session2skill list --target claude
-
-# 4. 审计任意已有技能目录（防 Token 膨胀、密钥泄露、零宽隐形字符与 Prompt 注入）：
 session2skill lint .claude/skills
-
-# 5. 为当前项目装入 Claude Code Stop Hook：
-session2skill hook --project-dir .
 ```
 
 ---
 
 ## 接入 Claude Code / Cursor MCP
 
-内置纯 Python 标准库实现的 **JSON-RPC 2.0 Stdio MCP Server**，向 Agent 暴露 **5 个实时工具**（`scan_sessions`、`distill_session`、`lint_skill`、`check_skill_overlap`、`install_skill`）：
+内置纯 Python 标准库实现的 **JSON-RPC 2.0 Stdio MCP Server**，向 Agent 暴露 **6 个实时工具**（`scan_sessions`、`distill_session`、`lint_skill`、`check_skill_overlap`、`eval_skills`、`install_skill`）：
 
 ```json
 {

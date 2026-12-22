@@ -12,6 +12,7 @@ Upgrades over naive word Jaccard:
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 
 from session2skill.models import DedupDecision
@@ -85,8 +86,31 @@ def _insert_into_section(existing_md: str, heading_pattern: str, additions: list
     return existing_md.rstrip() + f"\n\n## Learned Additions\n{block}\n"
 
 
+def _bump_frontmatter_metadata(markdown: str) -> str:
+    """Increment `merged_count` and refresh `updated_at` in YAML frontmatter when merging."""
+    today = date.today().isoformat()
+    fm_match = re.match(r"^(---\s*\n)([\s\S]*?)(\n---)", markdown)
+    if not fm_match:
+        return markdown
+    prefix, body, suffix = fm_match.groups()
+    if re.search(r"(?m)^merged_count\s*:\s*(\d+)", body):
+        body = re.sub(
+            r"(?m)^(merged_count\s*:\s*)(\d+)",
+            lambda m: f"{m.group(1)}{int(m.group(2)) + 1}",
+            body,
+            count=1,
+        )
+    else:
+        body = body.rstrip() + "\nmerged_count: 2"
+    if re.search(r"(?m)^updated_at\s*:", body):
+        body = re.sub(r"(?m)^updated_at\s*:.*$", f"updated_at: {today}", body, count=1)
+    else:
+        body = body.rstrip() + f"\nupdated_at: {today}"
+    return prefix + body + suffix + markdown[fm_match.end() :]
+
+
 def merge_skill_markdown(existing_md: str, incoming_md: str, source_tag: str = "") -> str:
-    """Section-aware merge: appends novel pitfalls and steps into matching sections."""
+    """Section-aware merge: appends novel pitfalls and steps into matching sections and bumps provenance."""
     in_pitfalls = [p for p in _extract_section_bullets(incoming_md, "pitfall") if _is_novel(p, existing_md)]
     in_steps = [s for s in _extract_section_bullets(incoming_md, "procedure") if _is_novel(s, existing_md)]
 
@@ -103,7 +127,7 @@ def merge_skill_markdown(existing_md: str, incoming_md: str, source_tag: str = "
     if not in_pitfalls and not in_steps and not extra:
         return existing_md
 
-    merged = existing_md
+    merged = _bump_frontmatter_metadata(existing_md)
     if in_steps:
         merged = _insert_into_section(merged, "procedure", in_steps, prefix="- ")
     if in_pitfalls:

@@ -28,9 +28,11 @@ jobs:
       - name: Run unit test suite
         run: python -m unittest discover -s tests -v
 
-      - name: CLI smoke test (diff + hermes apply + list + lint)
+      - name: CLI smoke test (diff + apply + eval + convert + list + lint)
         run: |
           session2skill examples --diff
-          session2skill examples --apply --target hermes --project-dir s2s_smoke
-          session2skill list --target hermes --project-dir s2s_smoke
-          session2skill lint s2s_smoke/.hermes/skills
+          session2skill examples --apply --target claude --project-dir s2s_smoke
+          session2skill eval --target claude --project-dir s2s_smoke --sessions-dir examples
+          session2skill convert --from claude --to cursor --project-dir s2s_smoke
+          session2skill list --target claude --project-dir s2s_smoke
+          session2skill lint s2s_smoke/.claude/skills

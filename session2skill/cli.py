@@ -24,13 +24,21 @@ from pathlib import Path
 
 from session2skill import __version__
 from session2skill.distiller import distill_session
-from session2skill.installer import VALID_TARGETS, install_skill_draft, target_skills_root, write_claude_hook
+from session2skill.evaluator import evaluate_skill_triggers
+from session2skill.installer import (
+    VALID_TARGETS,
+    convert_skills_across_targets,
+    install_skill_draft,
+    onboard_project,
+    target_skills_root,
+    write_claude_hook,
+)
 from session2skill.linter import lint_skill_markdown
 from session2skill.mcp_server import serve_stdio
 from session2skill.parsers import default_session_roots, discover_session_files, parse_session_file
 from session2skill.scorer import score_session
 
-SUBCOMMANDS = {"list", "lint", "hook", "mcp", "scan", "distill", "install", "sync"}
+SUBCOMMANDS = {"init", "list", "lint", "eval", "convert", "hook", "mcp", "scan", "distill", "install", "sync"}
 
 
 def _build_unified_diff(dest: Path, proposed_text: str) -> str:
@@ -174,7 +182,20 @@ def _cmd_list(args: argparse.Namespace) -> int:
         name = f.parent.name if f.name.lower() == "skill.md" else f.stem
         desc_m = re.search(r'(?m)^description\s*:\s*"?([^"\n]+)"?', text)
         desc = desc_m.group(1).strip() if desc_m else ""
-        rows.append({"name": name, "status": rep.status, "score": rep.score, "tokens": rep.est_tokens, "path": str(f), "description": desc})
+        mc_m = re.search(r"(?m)^merged_count\s*:\s*(\d+)", text)
+        upd_m = re.search(r"(?m)^updated_at\s*:\s*(\S+)", text)
+        rows.append(
+            {
+                "name": name,
+                "status": rep.status,
+                "score": rep.score,
+                "tokens": rep.est_tokens,
+                "merged_count": int(mc_m.group(1)) if mc_m else 1,
+                "updated_at": upd_m.group(1) if upd_m else "",
+                "path": str(f),
+                "description": desc,
+            }
+        )
 
     if args.json:
         print(json.dumps({"root": str(root), "count": len(rows), "total_tokens": total_tokens, "skills": rows}, ensure_ascii=False, indent=2))
@@ -182,9 +203,60 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
     print(f"Installed skills in {root} ({len(rows)} skill(s), ~{total_tokens} tokens total):\n")
     for r in rows:
-        print(f"  [{r['status']:4s}] {r['score']:3d}/100 | ~{r['tokens']:4d} tok | {r['name']}")
+        meta_bits = f"x{r['merged_count']}" + (f" | {r['updated_at']}" if r["updated_at"] else "")
+        print(f"  [{r['status']:4s}] {r['score']:3d}/100 | ~{r['tokens']:4d} tok | {meta_bits:15s} | {r['name']}")
         if r["description"]:
             print(f"         {r['description'][:95]}")
+    return 0
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    """One-command zero-config onboarding: writes .mcp.json, .cursor/mcp.json & Claude Stop hook."""
+    written = onboard_project(args.project_dir, target=args.target)
+    if args.json:
+        print(json.dumps({"written": [str(p) for p in written]}, ensure_ascii=False, indent=2))
+        return 0
+    print(f"Session2Skill onboarded ({args.target}):")
+    for p in written:
+        print(f"  + {p}")
+    return 0
+
+
+def _cmd_convert(args: argparse.Namespace) -> int:
+    """Cross-agent skill converter (e.g. claude -> cursor / hermes / windsurf / antigravity)."""
+    results = convert_skills_across_targets(
+        project_dir=args.project_dir,
+        source_target=args.source,
+        dest_target=args.dest,
+        dry_run=args.dry_run,
+    )
+    if args.json:
+        print(json.dumps({"from": args.source, "to": args.dest, "dry_run": args.dry_run, "items": results}, ensure_ascii=False, indent=2))
+        return 0
+    if not results:
+        print(f"No skills found in `{args.source}` target under {args.project_dir}.")
+        return 0
+    tag = "[DRY-RUN] " if args.dry_run else ""
+    print(f"{tag}Converted {len(results)} skill(s) from `{args.source}` -> `{args.dest}`:\n")
+    for r in results:
+        print(f"  [{r['action']:6s}] {r['slug']}" + (f" -> {r['dest']}" if r["dest"] else ""))
+    return 0
+
+
+def _cmd_eval(args: argparse.Namespace) -> int:
+    """Sub-second deterministic Trigger Precision / Recall / F1 evaluation."""
+    skills_root = Path(args.skills_dir) if args.skills_dir else target_skills_root(args.project_dir, args.target)
+    rep = evaluate_skill_triggers(skills_root, args.sessions_dir, threshold=args.threshold)
+    if args.json:
+        print(json.dumps(asdict(rep), ensure_ascii=False, indent=2))
+        return 0
+    print(
+        f"Trigger Eval ({rep.skills_count} skill(s) | {rep.positive_probes} pos, {rep.negative_probes} neg probes):\n"
+        f"  Precision={rep.precision:.1%} | Recall={rep.recall:.1%} | F1={rep.f1:.1%} | False-Trigger={rep.false_trigger_rate:.1%}\n"
+    )
+    for pr in rep.probes:
+        matched = ", ".join(pr.matched_skills) if pr.matched_skills else "none"
+        print(f"  [{pr.outcome}] score={pr.top_score:.2f} | matched={matched} | {pr.query[:75]}")
     return 0
 
 
@@ -313,12 +385,35 @@ def _build_subcommand_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_list = sub.add_parser("list", help="Show health table of installed skills (lint score + token budget)")
+    p_init = sub.add_parser("init", help="Zero-config onboard: wire MCP server + Claude Code Stop hook")
+    p_init.add_argument("--target", choices=("claude", "cursor", "all"), default="all")
+    p_init.add_argument("--project-dir", default=".")
+    p_init.add_argument("--json", action="store_true")
+    p_init.set_defaults(func=_cmd_init)
+
+    p_list = sub.add_parser("list", help="Show health table of installed skills (lint score, merges & token budget)")
     p_list.add_argument("path", nargs="?", help="Optional explicit skills directory")
     p_list.add_argument("--target", choices=VALID_TARGETS, default="claude")
     p_list.add_argument("--project-dir", default=".")
     p_list.add_argument("--json", action="store_true")
     p_list.set_defaults(func=_cmd_list)
+
+    p_eval = sub.add_parser("eval", help="Evaluate skill Trigger Precision, Recall, F1 & False-Trigger Rate ($0, <50ms)")
+    p_eval.add_argument("skills_dir", nargs="?", help="Optional explicit skills directory")
+    p_eval.add_argument("--sessions-dir", help="Optional directory of session files to derive positive/negative probes")
+    p_eval.add_argument("--target", choices=VALID_TARGETS, default="claude")
+    p_eval.add_argument("--project-dir", default=".")
+    p_eval.add_argument("--threshold", type=float, default=0.35)
+    p_eval.add_argument("--json", action="store_true")
+    p_eval.set_defaults(func=_cmd_eval)
+
+    p_conv = sub.add_parser("convert", help="Port skills across agent hosts (claude <-> cursor <-> hermes <-> windsurf <-> antigravity)")
+    p_conv.add_argument("--from", dest="source", choices=VALID_TARGETS, required=True)
+    p_conv.add_argument("--to", dest="dest", choices=VALID_TARGETS, required=True)
+    p_conv.add_argument("--project-dir", default=".")
+    p_conv.add_argument("--dry-run", action="store_true")
+    p_conv.add_argument("--json", action="store_true")
+    p_conv.set_defaults(func=_cmd_convert)
 
     p_lint = sub.add_parser("lint", help="Audit SKILL.md / .mdc files for quality, bloat, secrets & prompt injection")
     p_lint.add_argument("path")
