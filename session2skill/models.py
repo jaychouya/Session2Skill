@@ -61,6 +61,8 @@ class SkillDraft:
     source_session: str
     markdown: str
     redacted_count: int = 0
+    raw_tokens: int = 0
+    skill_tokens: int = 0
     mode: str = "heuristic"  # "heuristic" | "llm"
 
 

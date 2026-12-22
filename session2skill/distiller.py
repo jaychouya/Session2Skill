@@ -14,6 +14,7 @@ import re
 import urllib.request
 from typing import Any
 
+from session2skill.linter import estimate_tokens
 from session2skill.models import GoldenSpine, SessionTrace, SkillDraft, ValueScore
 from session2skill.redactor import redact_text
 from session2skill.scorer import extract_golden_spine, score_session
@@ -201,6 +202,10 @@ def distill_session(
         total_redactions += extra_redactions
         mode = "llm"
 
+    raw_corpus = "\n".join(
+        t.text + "\n" + "\n".join(f"{e.command}\n{e.output}" for e in t.tools)
+        for t in trace.turns
+    )
     draft = SkillDraft(
         slug=slug,
         name=title,
@@ -210,6 +215,8 @@ def distill_session(
         source_session=trace.session_id,
         markdown=markdown,
         redacted_count=total_redactions,
+        raw_tokens=estimate_tokens(raw_corpus),
+        skill_tokens=estimate_tokens(markdown),
         mode=mode,
     )
     return draft, val_score

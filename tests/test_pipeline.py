@@ -177,7 +177,11 @@ class TestMcpServerAndCli(unittest.TestCase):
         self.assertEqual(len(out.getvalue().splitlines()), 1)
 
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(cli_main(["sync", str(EXAMPLES_DIR), "--target", "claude", "--project-dir", tmp, "--dry-run"]), 0)
+            # Default Occam's Razor CLI: dry-run by default, then --apply to hermes & claude
+            self.assertEqual(cli_main([str(EXAMPLES_DIR), "--project-dir", tmp]), 0)
+            self.assertFalse((Path(tmp) / ".claude" / "skills").exists())
+            self.assertEqual(cli_main([str(EXAMPLES_DIR), "--apply", "--target", "hermes", "--project-dir", tmp]), 0)
+            self.assertEqual(cli_main(["lint", str(Path(tmp) / ".hermes" / "skills")]), 0)
             self.assertEqual(cli_main(["sync", str(EXAMPLES_DIR), "--target", "claude", "--project-dir", tmp]), 0)
             self.assertEqual(cli_main(["lint", str(Path(tmp) / ".claude" / "skills")]), 0)
 

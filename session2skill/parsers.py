@@ -207,6 +207,7 @@ def default_session_roots() -> list[Path]:
     candidates = [
         home / ".claude" / "projects",
         home / ".codex" / "sessions",
+        home / ".hermes" / "sessions",
         home / ".gemini" / "antigravity" / "brain",
     ]
     return [c for c in candidates if c.exists()]

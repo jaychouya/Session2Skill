@@ -46,27 +46,32 @@
 
 ---
 
-## 快速开始（纯 Python 标准库，零依赖）
+## 2026 市面同类产品对比（为什么更轻更锋利？）
+
+| 同类产品 | 核心特点 | 痛点与局限 | **Session2Skill v0.3** |
+| :--- | :--- | :--- | :--- |
+| **NousResearch/hermes-agent** | 内置自进化技能闭环 | 必须整套迁入 Hermes 运行时 | 寄生你现有任意工具：**Claude Code / Cursor / Hermes / Windsurf / Antigravity** |
+| **sybil-solutions/skill-distill** | Teacher–Student 多轮 tmux 评测蒸馏 | 配置重、持续烧大模型 Token | **零外部依赖 · `$0` 离线秒级蒸馏**（也支持 `--llm` 精炼），自动输出 Token 压缩率 |
+| **alirezarezvani/claude-skills** | 跨端技能转换与仓库同步 | 只搬运现成技能，不从排障日志挖掘 | 原生 `tool_use_id` 报错配对 + 前置脱敏 + 6 项防注入 Linter + 章节级去重合并 |
+
+## 快速开始（奥卡姆剃刀：1 条主命令，默认安全演练）
 
 ```bash
 git clone https://github.com/jaychouya/Session2Skill.git
 cd Session2Skill
 pip install -e .
-```
 
-```bash
-# 1. 一键批量预览 & 收割高价值会话（自动跳过闲聊、脱敏、质量门禁、去重合并）
-session2skill sync examples --target claude --dry-run
-session2skill sync examples --target claude
+# 1. 默认安全演练（不写盘），直接看哪些会话值得蒸馏 + 预计节省多少 Token：
+session2skill examples
 
-# 2. 对已有技能目录做 6 项质量与安全审计（防 Token 膨胀、防密钥泄露、防隐藏零宽字符/Prompt 注入）
+# 2. 确认无误后加 --apply 一键脱敏、质检、去重合并并写入技能库：
+session2skill examples --apply --target claude
+# 支持目标：claude | cursor (.mdc) | hermes | windsurf | antigravity
+
+# 3. 审计任意已有技能目录（防 Token 膨胀、密钥泄露、零宽隐形字符与 Prompt 注入）：
 session2skill lint .claude/skills
 
-# 3. 单会话扫描、离线蒸馏或安装到 Cursor (.mdc)
-session2skill scan examples
-session2skill install examples/claude_code_debugging_session.jsonl --target cursor
-
-# 4. 为当前项目安装 Claude Code Stop Hook（会话结束自动提示收割）
+# 4. 为当前项目装入 Claude Code Stop Hook：
 session2skill hook --project-dir .
 ```
 

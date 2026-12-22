@@ -32,14 +32,15 @@ Naive "chat-to-skill" scripts fail in practice for three reasons:
 
 **Session2Skill** solves this from first principles with a **zero-dependency 5-stage deterministic + optional LLM pipeline**:
 
-| Capability | Naive Prompt Wrapper | **Session2Skill v0.2** |
-| :--- | :---: | :---: |
-| `tool_use_id` Error Pairing | ❌ Mixes dead-ends into steps | ✅ Separates failed commands into Pitfalls |
-| Struggle-to-Resolution Signal Scorer (`0-100`) | ❌ Dumps all chats | ✅ Filters chitchat & unresolved dead-ends |
-| Pre-LLM Secret & PII Redaction Firewall | ❌ Leaks `.env` / keys | ✅ Masks `sk-*`, `ghp_*`, DB URIs, emails, paths |
-| 6-Point Skill Linter & Supply-Chain Guard | ❌ Trusts arbitrary `SKILL.md` | ✅ Blocks hidden Unicode, prompt injection, `curl \| sh` & Context Rot |
-| Anti-Skill-Rot Hybrid 3-gram Section Merge | ❌ Creates duplicates | ✅ `CREATE` / section-aware `MERGE` / `SKIP` |
-| One-Command Batch Harvest + Stdio MCP | ❌ Manual one-by-one | ✅ `session2skill sync --dry-run` + 5 MCP tools |
+## How Session2Skill Compares (2026 Ecosystem)
+
+| Project | Best At | Friction / Trade-off | **Session2Skill v0.3** |
+| :--- | :--- | :--- | :--- |
+| **[NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)** | Built-in self-evolving agent runtime | Requires switching to the full Hermes runtime | Works alongside **any** agent you already use — including **Claude Code, Cursor, Hermes, Windsurf & Antigravity** |
+| **[sybil-solutions/skill-distill](https://github.com/sybil-solutions/skill-distill)** | Teacher–student tmux skill eval loops | Heavy setup (tmux + frontier teacher + student API cost) | **Zero external deps · `$0` offline mode** (or optional `--llm`), runs in <1s |
+| **[alirezarezvani/claude-skills](https://github.com/alirezarezvani/claude-skills)** | Cross-agent skill conversion & registry | Converts existing skills; doesn't mine raw debug logs | Mines raw sessions via **`tool_use_id` error pairing**, strips secrets, lints prompt-injection & merges sections |
+
+**One principle (Occam's Razor):** *One safe dry-run command. Zero dependencies. Zero secret leaks. Zero Skill Rot.*
 
 ---
 
@@ -60,61 +61,33 @@ flowchart LR
 
 ---
 
-## Quick Start (Zero External Dependencies)
+## Quick Start (One Command · Zero External Dependencies)
 
 ```bash
 git clone https://github.com/jaychouya/Session2Skill.git
 cd Session2Skill
 pip install -e .
+
+# 1. Preview what will be distilled, redacted & merged (safe dry-run by default):
+session2skill examples
+
+# 2. Actually write skills (also prints context token compression %):
+session2skill examples --apply --target claude
+# Supported targets: claude | cursor (.mdc) | hermes | windsurf | antigravity
 ```
 
-### 1. One-Command Batch Sync (Preview first with `--dry-run`)
+### 3 Focused Utility Commands
 
 ```bash
-# Preview what will be created, merged, or skipped across your sessions:
-session2skill sync examples --target claude --dry-run
-
-# Harvest & install into Claude Code (.claude/skills/) or Cursor (.cursor/rules/*.mdc):
-session2skill sync examples --target claude
-session2skill sync examples --target cursor
-```
-
-### 2. Audit any existing `SKILL.md` / `.mdc` for bloat, secrets & prompt injection
-
-```bash
+# Audit any existing SKILL.md / .mdc for bloat, secret leaks & prompt injection:
 session2skill lint .claude/skills
-# Checks YAML frontmatter, token budget (<1200 tok), secret leaks,
-# hidden zero-width Unicode spoofing, and unsafe shell / prompt-injection patterns.
-```
 
-### 3. Scan or Distill a single session (`$0` offline OR `--llm`)
-
-```bash
-# Zero-cost offline deterministic distillation:
-session2skill distill examples/claude_code_debugging_session.jsonl
-
-# Optional: refine with any OpenAI-compatible model (DeepSeek / OpenAI / Qwen / Ollama):
-export SESSION2SKILL_API_KEY="sk-..."
-session2skill distill examples/claude_code_debugging_session.jsonl --llm --model deepseek-chat
-```
-
-### 3. Install with Anti-Skill-Rot Dedup (`CREATE` / `MERGE` / `SKIP`)
-
-```bash
-# Install into Claude Code (.claude/skills/<slug>/SKILL.md)
-session2skill install examples/claude_code_debugging_session.jsonl --target claude
-
-# Or convert & install directly into Cursor (.cursor/rules/<slug>.mdc)
-session2skill install examples/claude_code_debugging_session.jsonl --target cursor
-
-# Supported targets: claude | cursor | windsurf | antigravity
-```
-
-### 4. Auto-scan when a Claude Code session ends (Stop Hook)
-
-```bash
+# Auto-preview after every Claude Code session ends (Stop Hook):
 session2skill hook --project-dir .
-# Safely adds a non-destructive Stop hook into .claude/settings.local.json
+
+# Refine with any OpenAI-compatible model (DeepSeek / OpenAI / Qwen / Ollama):
+export SESSION2SKILL_API_KEY="sk-..."
+session2skill --apply --llm --model deepseek-chat
 ```
 
 ---

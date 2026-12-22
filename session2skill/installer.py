@@ -17,7 +17,7 @@ from session2skill.dedup import check_overlap
 from session2skill.linter import lint_skill_markdown
 from session2skill.models import DedupDecision, SkillDraft
 
-VALID_TARGETS = ("claude", "cursor", "windsurf", "antigravity")
+VALID_TARGETS = ("claude", "cursor", "hermes", "windsurf", "antigravity")
 
 
 def target_skills_root(project_dir: str | Path, target: str) -> Path:
@@ -26,10 +26,12 @@ def target_skills_root(project_dir: str | Path, target: str) -> Path:
         return base / ".claude" / "skills"
     if target == "cursor":
         return base / ".cursor" / "rules"
+    if target == "hermes":
+        return base / ".hermes" / "skills"
     if target == "windsurf":
         return base / ".windsurf" / "rules"
     if target == "antigravity":
-        return base / ".agents/skills"
+        return base / ".agents" / "skills"
     raise ValueError(f"Unsupported target '{target}'. Choose from: {', '.join(VALID_TARGETS)}")
 
 
@@ -89,7 +91,7 @@ def install_skill_draft(
             dest.write_text(decision.merged_markdown, encoding="utf-8")
         return decision, dest
 
-    if target in ("claude", "antigravity"):
+    if target in ("claude", "hermes", "antigravity"):
         dest = root / draft.slug / "SKILL.md"
     elif target == "cursor":
         dest = root / f"{draft.slug}.mdc"
@@ -112,7 +114,7 @@ def generate_claude_stop_hook_config() -> dict:
                     "hooks": [
                         {
                             "type": "command",
-                            "command": "session2skill sync --target claude --dry-run --limit 3 --min-score 55",
+                            "command": "session2skill --target claude --limit 3 --min-score 55",
                         }
                     ],
                 }
