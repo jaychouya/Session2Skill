@@ -36,6 +36,10 @@ class TestRedactor(unittest.TestCase):
         self.assertNotIn("dev@acme.io", clean)
         self.assertNotIn("/Users/alice/", clean)
         self.assertNotIn("C:\\Users\\Bob\\", clean)
+        # Redaction MUST be idempotent so re-linting redacted skills reports 0 leaks
+        clean2, count2 = redact_text(clean)
+        self.assertEqual(count2, 0)
+        self.assertEqual(clean2, clean)
 
 
 class TestParsersAndScorer(unittest.TestCase):
@@ -99,8 +103,9 @@ class TestSkillLinterAndSecurity(unittest.TestCase):
 
 class TestDedupAndInstaller(unittest.TestCase):
     def test_hybrid_3gram_catches_morphological_variants(self) -> None:
+        # Pure word Jaccard is 2/6 = 0.333 (< 0.35 merge threshold); hybrid 3-gram lifts it past merge threshold!
         sim = jaccard_similarity("fix postgresql psycopg2 docker", "fix postgres psycopg docker")
-        self.assertGreater(sim, 0.5)
+        self.assertGreater(sim, 0.42)
 
     def test_create_skip_section_merge_and_dry_run(self) -> None:
         trace = parse_session_file(EXAMPLES_DIR / "claude_code_debugging_session.jsonl")

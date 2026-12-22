@@ -43,18 +43,18 @@ REDACTION_RULES: tuple[RedactionRule, ...] = (
     ),
     RedactionRule(
         "bearer_token",
-        re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._\-]{20,}"),
+        re.compile(r"(?i)(Bearer\s+)(?!\[REDACTED_[A-Z_]+\])[A-Za-z0-9._\-]{20,}"),
         r"\1[REDACTED_BEARER_TOKEN]",
     ),
     RedactionRule(
         "db_connection_uri",
-        re.compile(r"\b((?:postgres|postgresql|mysql|mongodb|redis)://[^:\s/]+:)[^@\s]+(@)"),
+        re.compile(r"\b((?:postgres|postgresql|mysql|mongodb|redis)://[^:\s/]+:)(?!\[REDACTED_[A-Z_]+\])[^@\s]+(@)"),
         r"\1[REDACTED_PASSWORD]\2",
     ),
     RedactionRule(
         "env_secret_assignment",
         re.compile(
-            r"(?im)^(\s*(?:export\s+)?[A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD)\s*=\s*)([^\s'\"#]{8,}|'[^']{8,}'|\"[^\"]{8,}\")"
+            r"(?im)^(\s*(?:export\s+)?[A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD)\s*=\s*)(?!\[REDACTED_[A-Z_]+\])([^\s'\"#]{8,}|'[^']{8,}'|\"[^\"]{8,}\")"
         ),
         r"\1[REDACTED_SECRET]",
     ),
@@ -65,12 +65,12 @@ REDACTION_RULES: tuple[RedactionRule, ...] = (
     ),
     RedactionRule(
         "home_user_path_windows",
-        re.compile(r"(?i)C:\\Users\\[^\\\s\"']+\\"),
+        re.compile(r"(?i)C:\\Users\\(?!<USER>\\)[^\\\s\"']+\\"),
         r"C:\\Users\\<USER>\\",
     ),
     RedactionRule(
         "home_user_path_posix",
-        re.compile(r"/(?:Users|home)/[^/\s\"']+/"),
+        re.compile(r"/(?:Users|home)/(?!<USER>/)[^/\s\"']+/"),
         "/home/<USER>/",
     ),
 )
