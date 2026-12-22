@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Consolas, monospace">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1120" height="420" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="1118" height="418" rx="15" fill="none" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="36" y="42" fill="#f8fafc" font-size="20" font-weight="700">Session2Skill</text>
+  <text x="178" y="42" fill="#94a3b8" font-size="13">Procedural Memory Engine — Turn 40-min troubleshooting sessions into reusable SKILL.md</text>
+  <rect x="910" y="22" width="174" height="26" rx="13" fill="#0f2942" stroke="#38bdf8" stroke-width="1"/>
+  <text x="997" y="39" fill="#38bdf8" font-size="11.5" font-weight="700" text-anchor="middle">Zero Deps · CLI + MCP</text>
+
+  <!-- Panel 1: Raw Session -->
+  <rect x="34" y="68" width="320" height="318" rx="12" fill="#0f172a" stroke="#334155"/>
+  <circle cx="54" cy="88" r="5" fill="#ef4444"/>
+  <circle cx="70" cy="88" r="5" fill="#f59e0b"/>
+  <circle cx="86" cy="88" r="5" fill="#10b981"/>
+  <text x="104" y="92" fill="#94a3b8" font-size="12" font-weight="600">~/.claude/projects/*.jsonl</text>
+  <line x1="34" y1="106" x2="354" y2="106" stroke="#1e293b"/>
+
+  <text x="48" y="130" fill="#cbd5e1" font-size="11.5" font-weight="700">User:</text>
+  <text x="48" y="148" fill="#94a3b8" font-size="11">Docker build fails on psycopg2 &amp;</text>
+  <text x="48" y="164" fill="#94a3b8" font-size="11">pytest hangs on Postgres in CI...</text>
+
+  <rect x="46" y="178" width="296" height="52" rx="6" fill="#2a1215" stroke="#7f1d1d"/>
+  <text x="56" y="196" fill="#fca5a5" font-size="10.8" font-weight="700">✗ Error: pg_config not found (exit 1)</text>
+  <text x="56" y="213" fill="#f87171" font-size="10.2">postgresql://admin:SuperSecret99@db</text>
+  <text x="56" y="226" fill="#f87171" font-size="10.2">OPENAI_API_KEY=sk-proj-abc123...</text>
+
+  <rect x="46" y="242" width="296" height="44" rx="6" fill="#172554" stroke="#1d4ed8"/>
+  <text x="56" y="260" fill="#93c5fd" font-size="10.8">Try 2: switch psycopg[binary] +</text>
+  <text x="56" y="276" fill="#93c5fd" font-size="10.8">add --health-cmd pg_isready in CI</text>
+
+  <rect x="46" y="298" width="296" height="38" rx="6" fill="#064e3b" stroke="#059669"/>
+  <text x="56" y="321" fill="#6ee7b7" font-size="11" font-weight="700">✓ 42 passed in 3.8s (exit code 0)</text>
+
+  <text x="48" y="366" fill="#64748b" font-size="10.5">Raw log: 18k tokens · secrets exposed · dead-ends</text>
+
+  <!-- Arrow 1 -->
+  <path d="M 362 226 L 392 226" stroke="url(#accent)" stroke-width="2.5" fill="none"/>
+  <polygon points="392,220 404,226 392,232" fill="#818cf8"/>
+
+  <!-- Panel 2: 5-Stage Pipeline -->
+  <rect x="412" y="68" width="286" height="318" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="430" y="94" fill="#38bdf8" font-size="13" font-weight="700">Session2Skill Pipeline</text>
+  <line x1="412" y1="106" x2="698" y2="106" stroke="#1e293b"/>
+
+  <rect x="428" y="120" width="254" height="44" rx="8" fill="#1e293b"/>
+  <text x="440" y="138" fill="#f8fafc" font-size="11.5" font-weight="700">1. Multi-Host Parser</text>
+  <text x="440" y="155" fill="#94a3b8" font-size="10.5">Claude Code JSONL · Codex · Markdown</text>
+
+  <rect x="428" y="174" width="254" height="44" rx="8" fill="#1e293b"/>
+  <text x="440" y="192" fill="#34d399" font-size="11.5" font-weight="700">2. Value Scorer  [96/100]</text>
+  <text x="440" y="209" fill="#94a3b8" font-size="10.5">Struggle→Fix arc ✓ · Drops chitchat</text>
+
+  <rect x="428" y="228" width="254" height="44" rx="8" fill="#1e293b"/>
+  <text x="440" y="246" fill="#fbbf24" font-size="11.5" font-weight="700">3. Secret Redactor  [3 masked]</text>
+  <text x="440" y="263" fill="#94a3b8" font-size="10.5">Strips sk-*, DB creds, emails, paths</text>
+
+  <rect x="428" y="282" width="254" height="44" rx="8" fill="#1e293b"/>
+  <text x="440" y="300" fill="#c084fc" font-size="11.5" font-weight="700">4. Dual Distiller  [$0 or --llm]</text>
+  <text x="440" y="317" fill="#94a3b8" font-size="10.5">Offline spine OR OpenAI-compatible</text>
+
+  <rect x="428" y="336" width="254" height="38" rx="8" fill="#172554" stroke="#3b82f6"/>
+  <text x="440" y="359" fill="#93c5fd" font-size="11.2" font-weight="700">5. Anti-Skill-Rot Dedup: CREATE / MERGE</text>
+
+  <!-- Arrow 2 -->
+  <path d="M 706 226 L 736 226" stroke="url(#accent)" stroke-width="2.5" fill="none"/>
+  <polygon points="736,220 748,226 736,232" fill="#818cf8"/>
+
+  <!-- Panel 3: Distilled SKILL.md -->
+  <rect x="756" y="68" width="330" height="318" rx="12" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>
+  <text x="772" y="93" fill="#34d399" font-size="12" font-weight="700">.claude/skills/fix-docker-postgres/SKILL.md</text>
+  <line x1="756" y1="106" x2="1086" y2="106" stroke="#1e293b"/>
+
+  <text x="772" y="128" fill="#64748b" font-size="10.8">---</text>
+  <text x="772" y="143" fill="#38bdf8" font-size="10.8">name: docker-build-postgres-ci</text>
+  <text x="772" y="158" fill="#38bdf8" font-size="10.8">triggers: [docker, psycopg, pytest, ci]</text>
+  <text x="772" y="173" fill="#38bdf8" font-size="10.8">confidence: 0.96</text>
+  <text x="772" y="188" fill="#64748b" font-size="10.8">---</text>
+
+  <text x="772" y="212" fill="#f8fafc" font-size="11.5" font-weight="700">## Verified Procedure</text>
+  <text x="772" y="230" fill="#cbd5e1" font-size="10.8">1. Replace psycopg2 with psycopg[binary]</text>
+  <text x="772" y="246" fill="#cbd5e1" font-size="10.8">2. Add --health-cmd pg_isready in CI</text>
+  <text x="772" y="262" fill="#cbd5e1" font-size="10.8">3. Run pytest --timeout=30 to fail fast</text>
+
+  <text x="772" y="288" fill="#fbbf24" font-size="11.5" font-weight="700">## Pitfalls to Avoid</text>
+  <text x="772" y="306" fill="#cbd5e1" font-size="10.5">- [REDACTED_PASSWORD] masked cleanly</text>
+  <text x="772" y="322" fill="#cbd5e1" font-size="10.5">- Avoid compiling libpq on slim images</text>
+
+  <rect x="772" y="340" width="298" height="32" rx="6" fill="#064e3b"/>
+  <text x="784" y="360" fill="#6ee7b7" font-size="10.5" font-weight="700">Also installs to Cursor (.mdc) · Windsurf · Antigravity</text>
+</svg>
