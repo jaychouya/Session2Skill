@@ -1,0 +1,3 @@
+{"type":"user","timestamp":"2026-12-21T09:00:00Z","message":{"role":"user","content":"Hey, what's the difference between TCP and UDP in one sentence?"}}
+{"type":"assistant","timestamp":"2026-12-21T09:00:05Z","message":{"role":"assistant","content":"TCP guarantees reliable ordered delivery via handshakes and retries, while UDP sends lightweight connectionless packets with lower latency."}}
+{"type":"user","timestamp":"2026-12-21T09:00:20Z","message":{"role":"user","content":"Thanks!"}}
