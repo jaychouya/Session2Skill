@@ -6,6 +6,7 @@
 *Stop re-teaching your agent the same debugging workflow twice. Automatically distill real Claude Code / Cursor troubleshooting sessions into deduplicated, secret-redacted `SKILL.md` playbooks.*
 
 [![CI](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/jaychouya/Session2Skill?color=0ea5e9)](https://github.com/jaychouya/Session2Skill/releases)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero_stdlib_only-brightgreen.svg)](#quick-start)
 [![MCP Server](https://img.shields.io/badge/MCP-6_Stdio_Tools-purple.svg)](#mcp-server-claude-code--cursor)
@@ -34,7 +35,7 @@ Naive "chat-to-skill" scripts fail in practice for three reasons:
 
 ## How Session2Skill Compares (2026 Ecosystem)
 
-| Project | Best At | Friction / Trade-off | **Session2Skill v0.5** |
+| Project | Best At | Friction / Trade-off | **Session2Skill v0.6** |
 | :--- | :--- | :--- | :--- |
 | **[NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)** | Built-in self-evolving agent runtime | Requires switching to the full Hermes runtime | Works alongside **any** agent (**Claude Code · Cursor `state.vscdb` · Hermes · Windsurf · Antigravity**) + `merged_count` lifecycle tracking |
 | **[sybil-solutions/skill-distill](https://github.com/sybil-solutions/skill-distill)** | Teacher–student tmux skill eval loops | Heavy setup (tmux + frontier teacher + student API cost) | **Zero deps · `$0` offline distillation + sub-second Trigger Precision/Recall `eval`** (or optional `--llm`) |
@@ -99,6 +100,49 @@ session2skill convert --from claude --to cursor
 session2skill list --target claude
 ```
 
+### Real Output Preview (`session2skill examples --diff`)
+
+Run `session2skill examples --diff` on the bundled sessions — raw logs with leaked DB credentials, emails, and failed attempts become a clean, verified `SKILL.md` in `<50ms` (`$0` API cost):
+
+```markdown
+---
+name: docker-build-psycopg2-pytest
+triggers: [docker, build, psycopg2, pytest, psycopg]
+confidence: 0.95
+merged_count: 1
+---
+
+# Docker build fails when installing psycopg2 and pytest hangs against Postgres in CI
+
+## Verified Procedure
+1. Replace `psycopg2` with `psycopg[binary]` in requirements.txt so slim Docker images build without `libpq-dev`.
+2. Add `--health-cmd pg_isready --health-interval 5s` to the Postgres service container in `.github/workflows/ci.yml`.
+3. Pin `pytest --timeout=30` to fail fast instead of hanging CI workers.
+
+## Pitfalls & Dead-Ends to Avoid
+- Avoid `docker build -t app:broken .` failing with: pg_config executable not found... DATABASE_URL=postgresql://admin:[REDACTED_PASSWORD]@db.internal:5432/prod
+- Avoid `pip install psycopg[binary] && pytest -q --timeout=30` failing with: connection refused... Contact [REDACTED_EMAIL]
+```
+
+### Drop-in GitHub Actions Skill Gate
+
+Block prompt injection, secret leaks, bloat, and broken triggers on every PR:
+
+```yaml
+# .github/workflows/skill-check.yml
+name: Skill Quality Gate
+on: [pull_request]
+jobs:
+  check-skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install git+https://github.com/jaychouya/Session2Skill.git
+      - run: session2skill check --target claude --min-f1 0.80 --max-tokens 8000
+```
+
 ---
 
 ## MCP Server (Claude Code / Cursor)
@@ -132,3 +176,7 @@ python -m unittest discover -s tests -v
 ## License
 
 MIT License — Copyright (c) 2026 [jaychouya](https://github.com/jaychouya)
+
+---
+
+If **Session2Skill** saved you from explaining the same gnarly bug to your AI agent twice, consider giving it a ⭐ — it helps other builders discover it!

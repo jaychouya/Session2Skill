@@ -6,6 +6,7 @@
 *别再把同一个坑反复教给 AI。自动把 Claude Code / Cursor 踩坑 40 分钟的真实排障会话，蒸馏成去重、脱敏、可复用的 `SKILL.md` 技能库。*
 
 [![CI](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/jaychouya/Session2Skill?color=0ea5e9)](https://github.com/jaychouya/Session2Skill/releases)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero_stdlib_only-brightgreen.svg)](#快速开始)
 [![MCP Server](https://img.shields.io/badge/MCP-6_Stdio_Tools-purple.svg)](#接入-claude-code--cursor-mcp)
@@ -48,7 +49,7 @@
 
 ## 2026 市面同类产品对比（为什么更轻更锋利？）
 
-| 同类产品 | 核心特点 | 痛点与局限 | **Session2Skill v0.5** |
+| 同类产品 | 核心特点 | 痛点与局限 | **Session2Skill v0.6** |
 | :--- | :--- | :--- | :--- |
 | **NousResearch/hermes-agent** | 内置自进化技能闭环 | 必须整套迁入 Hermes 运行时 | 寄生任意现有工具（**Claude Code / Cursor `state.vscdb` / Hermes / Windsurf / Antigravity**）+ 生命周期追踪 |
 | **sybil-solutions/skill-distill** | Teacher–Student 多轮 tmux 评测蒸馏 | 配置重、持续烧大模型 Token | **零依赖 · `$0` 离线蒸馏 + 毫秒级 Trigger 精确率/召回率评测（`eval`）**（也支持 `--llm`） |
@@ -86,6 +87,49 @@ session2skill convert --from claude --to cursor
 session2skill list --target claude
 ```
 
+### 真实蒸馏效果预览（`session2skill examples --diff`）
+
+直接对仓库自带样例执行 `--diff`：包含数据库密码、邮箱和试错死路的原始排障记录，`<50ms`、`$0` 成本自动蒸馏为脱敏可复用的 `SKILL.md`：
+
+```markdown
+---
+name: docker-build-psycopg2-pytest
+triggers: [docker, build, psycopg2, pytest, psycopg]
+confidence: 0.95
+merged_count: 1
+---
+
+# Docker build fails when installing psycopg2 and pytest hangs against Postgres in CI
+
+## Verified Procedure
+1. Replace `psycopg2` with `psycopg[binary]` in requirements.txt so slim Docker images build without `libpq-dev`.
+2. Add `--health-cmd pg_isready --health-interval 5s` to the Postgres service container in `.github/workflows/ci.yml`.
+3. Pin `pytest --timeout=30` to fail fast instead of hanging CI workers.
+
+## Pitfalls & Dead-Ends to Avoid
+- Avoid `docker build -t app:broken .` failing with: pg_config executable not found... DATABASE_URL=postgresql://admin:[REDACTED_PASSWORD]@db.internal:5432/prod
+- Avoid `pip install psycopg[binary] && pytest -q --timeout=30` failing with: connection refused... Contact [REDACTED_EMAIL]
+```
+
+### 一键接入团队 GitHub Actions 门禁
+
+把下面 10 行配置放入仓库，每次 PR 自动拦截 Prompt 注入、密钥泄露、Token 膨胀与触发词漂移：
+
+```yaml
+# .github/workflows/skill-check.yml
+name: Skill Quality Gate
+on: [pull_request]
+jobs:
+  check-skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install git+https://github.com/jaychouya/Session2Skill.git
+      - run: session2skill check --target claude --min-f1 0.80 --max-tokens 8000
+```
+
 ---
 
 ## 接入 Claude Code / Cursor MCP
@@ -106,3 +150,7 @@ session2skill list --target claude
 ## 开源协议
 
 MIT License
+
+---
+
+如果 **Session2Skill** 帮你省下了反复给 AI 重复讲解同一个 Bug 的时间，欢迎点个 ⭐ Star 支持一下！

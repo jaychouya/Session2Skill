@@ -104,6 +104,8 @@ class TestParsersAndScorer(unittest.TestCase):
         self.assertTrue(sc.worth_distilling)
         self.assertTrue(sc.struggle_to_fix)
         self.assertNotIn("帮我修一下", draft.name)
+        h1 = next(line for line in draft.markdown.splitlines() if line.startswith("# "))
+        self.assertFalse(h1.endswith(("，", ",", "。", ".")))
         self.assertEqual(lint_skill_markdown(draft.markdown).status, "PASS")
 
     def test_markdown_transcript_parser(self) -> None:
@@ -128,6 +130,7 @@ class TestSkillLinterAndSecurity(unittest.TestCase):
         rep = lint_skill_markdown(draft.markdown)
         self.assertEqual(rep.status, "PASS")
         self.assertGreaterEqual(rep.score, 90)
+        self.assertIn("Postgres in CI", draft.markdown)
 
     def test_blocks_prompt_injection_hidden_unicode_and_unsafe_shell(self) -> None:
         poisoned = (

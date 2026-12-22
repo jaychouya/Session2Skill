@@ -56,7 +56,7 @@
 
   <rect x="428" y="120" width="254" height="44" rx="8" fill="#1e293b"/>
   <text x="440" y="138" fill="#f8fafc" font-size="11.5" font-weight="700">1. Multi-Host Parser</text>
-  <text x="440" y="155" fill="#94a3b8" font-size="10.5">Claude Code JSONL · Codex · Markdown</text>
+  <text x="440" y="155" fill="#94a3b8" font-size="10.5">Claude Code · Cursor state.vscdb · Codex</text>
 
   <rect x="428" y="174" width="254" height="44" rx="8" fill="#1e293b"/>
   <text x="440" y="192" fill="#34d399" font-size="11.5" font-weight="700">2. Value Scorer  [96/100]</text>

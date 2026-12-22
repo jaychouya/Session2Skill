@@ -24,11 +24,14 @@ from session2skill.scorer import extract_golden_spine, score_session
 def _clean_title(problem: str, fallback: str) -> str:
     """Turn the opening problem sentence into a concise, human-readable H1 title."""
     cleaned = re.sub(r"(?i)\s*(?:help me fix it\.?|please help\.?|thanks!?|请帮我解决|帮我修一下|谢谢[！!]?)\s*$", "", problem).strip()
-    cleaned = cleaned.rstrip(".。!！?？")
-    if 6 <= len(cleaned) <= 78:
+    cleaned = cleaned.rstrip(".。!！?？,，;；:：、")
+    if 6 <= len(cleaned) <= 88:
         return cleaned
-    if len(cleaned) > 78:
-        return cleaned[:75].rstrip() + "..."
+    if len(cleaned) > 88:
+        cut = cleaned[:85]
+        if " " in cut[40:]:
+            cut = cut.rsplit(" ", 1)[0]
+        return cut.rstrip(".。!！?？,，;；:：、 ") + "..."
     return fallback.replace("-", " ").title()
 
 
