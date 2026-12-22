@@ -1,9 +1,9 @@
 """Stage 1: Multi-host session log parsers & local session auto-discovery.
 
-Supports:
-1. Claude Code JSONL transcripts (~/.claude/projects/*/*.jsonl)
-2. Generic / OpenAI / Antigravity JSONL transcripts
-3. Exported Markdown transcripts (## User / ## Assistant)
+First-principles upgrade:
+- Pairs Claude Code `tool_use.id` <-> `tool_result.tool_use_id` across turns so
+  every ToolEvent knows BOTH the exact command executed AND whether it failed
+  or succeeded (preventing failed commands from leaking into Verified Procedure).
 """
 
 from __future__ import annotations
@@ -42,8 +42,11 @@ def looks_like_error(text: str) -> bool:
     return any(marker in lower for marker in ERROR_MARKERS)
 
 
-def _extract_claude_content(content: object) -> tuple[str, list[ToolEvent]]:
-    """Extract plain text and tool_use / tool_result blocks from Claude Code message content."""
+def _extract_claude_content(
+    content: object,
+    pending_tools: dict[str, ToolEvent],
+) -> tuple[str, list[ToolEvent]]:
+    """Extract plain text and pair tool_use / tool_result blocks via tool_use_id."""
     if isinstance(content, str):
         return content.strip(), []
     if not isinstance(content, list):
@@ -65,15 +68,36 @@ def _extract_claude_content(content: object) -> tuple[str, list[ToolEvent]]:
             cmd = ""
             if isinstance(inp, dict):
                 cmd = str(inp.get("command") or inp.get("cmd") or inp.get("path") or inp.get("file_path") or "")
-            tools.append(ToolEvent(name=name, command=cmd))
+            ev = ToolEvent(name=name, command=cmd)
+            tool_id = str(block.get("id", "")).strip()
+            if tool_id:
+                pending_tools[tool_id] = ev
+            tools.append(ev)
         elif btype == "tool_result":
             raw_out = block.get("content", "")
             if isinstance(raw_out, list):
                 out_text = "\n".join(str(x.get("text", "")) for x in raw_out if isinstance(x, dict))
             else:
                 out_text = str(raw_out)
-            is_err = bool(block.get("is_error")) or looks_like_error(out_text)
-            tools.append(ToolEvent(name="tool_result", output=out_text.strip(), is_error=is_err))
+            out_clean = out_text.strip()
+            is_err = bool(block.get("is_error")) or looks_like_error(out_clean)
+            ref_id = str(block.get("tool_use_id", "")).strip()
+            if ref_id and ref_id in pending_tools:
+                # Attach result directly onto the originating tool_use event
+                orig = pending_tools.pop(ref_id)
+                orig.output = out_clean
+                orig.is_error = is_err
+                tools.append(ToolEvent(name=orig.name, command=orig.command, output=out_clean, is_error=is_err))
+            else:
+                # Fallback: pair with most recent unpaired tool_use if single-threaded
+                if pending_tools:
+                    last_key = next(reversed(pending_tools))
+                    orig = pending_tools.pop(last_key)
+                    orig.output = out_clean
+                    orig.is_error = is_err
+                    tools.append(ToolEvent(name=orig.name, command=orig.command, output=out_clean, is_error=is_err))
+                else:
+                    tools.append(ToolEvent(name="tool_result", output=out_clean, is_error=is_err))
     return "\n".join(text_parts).strip(), tools
 
 
@@ -82,6 +106,7 @@ def parse_jsonl_session(path: Path) -> SessionTrace:
     turns: list[Turn] = []
     source_format = "generic_jsonl"
     project_hint = ""
+    pending_tools: dict[str, ToolEvent] = {}
 
     raw_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     for line in raw_lines:
@@ -98,25 +123,24 @@ def parse_jsonl_session(path: Path) -> SessionTrace:
         if not project_hint and obj.get("cwd"):
             project_hint = str(obj["cwd"])
 
-        # Claude Code JSONL shape: {"type": "user"|"assistant", "message": {"role": ..., "content": ...}}
         if "message" in obj and isinstance(obj["message"], dict):
             source_format = "claude_code"
             msg = obj["message"]
             role = str(msg.get("role") or obj.get("type") or "user").lower()
             if role not in ("user", "assistant", "tool"):
                 continue
-            text, tools = _extract_claude_content(msg.get("content"))
+            text, tools = _extract_claude_content(msg.get("content"), pending_tools)
             if text or tools:
                 turns.append(Turn(role=role, text=text, tools=tools, timestamp=str(obj.get("timestamp", ""))))
             continue
 
-        # Generic chat JSONL shape: {"role": "user"|"assistant"|"tool", "content": "...", "tool": ...}
         role = str(obj.get("role") or obj.get("sender") or "").lower()
-        if role not in ("user", "assistant", "tool", "system"):
+        if role not in ("user", "assistant", "tool"):
             continue
-        if role == "system":
-            continue
-        text, tools = _extract_claude_content(obj.get("content") if "content" in obj else obj.get("text", ""))
+        text, tools = _extract_claude_content(
+            obj.get("content") if "content" in obj else obj.get("text", ""),
+            pending_tools,
+        )
         if obj.get("tool") or obj.get("command"):
             out = str(obj.get("output", ""))
             tools.append(
@@ -200,7 +224,7 @@ def discover_session_files(paths: Iterable[str | Path] | None = None, limit: int
             continue
         for ext in ("*.jsonl", "*.md"):
             for item in root.rglob(ext):
-                if item.name.lower() in ("readme.md", "readme_cn.md", "skill.md", "claude.md", "agents.md"):
+                if item.name.lower() in ("readme.md", "readme_cn.md", "skill.md", "claude.md", "agents.md", "sample_output_skill.md"):
                     continue
                 if ".git" in item.parts or "node_modules" in item.parts:
                     continue

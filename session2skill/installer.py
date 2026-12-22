@@ -1,4 +1,4 @@
-"""Multi-target skill installer & Claude Code Stop-hook helper.
+"""Multi-target skill installer, Skill Quality Gate enforcement & Claude Code Stop-hook helper.
 
 Targets:
   - claude      -> <project>/.claude/skills/<slug>/SKILL.md
@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 from session2skill.dedup import check_overlap
+from session2skill.linter import lint_skill_markdown
 from session2skill.models import DedupDecision, SkillDraft
 
 VALID_TARGETS = ("claude", "cursor", "windsurf", "antigravity")
@@ -28,7 +29,7 @@ def target_skills_root(project_dir: str | Path, target: str) -> Path:
     if target == "windsurf":
         return base / ".windsurf" / "rules"
     if target == "antigravity":
-        return base / ".agents" / "skills"
+        return base / ".agents/skills"
     raise ValueError(f"Unsupported target '{target}'. Choose from: {', '.join(VALID_TARGETS)}")
 
 
@@ -55,10 +56,24 @@ def install_skill_draft(
     project_dir: str | Path = ".",
     target: str = "claude",
     force: bool = False,
+    dry_run: bool = False,
 ) -> tuple[DedupDecision, Path | None]:
-    """Install a distilled skill with anti-Skill-Rot dedup/merge protection."""
+    """Lint, dedup/merge, and install a distilled skill safely."""
     root = target_skills_root(project_dir, target)
     content = _format_for_cursor_mdc(draft) if target == "cursor" else draft.markdown
+
+    # Hard quality & security gate before writing anything to disk
+    lint = lint_skill_markdown(content)
+    if lint.status == "FAIL" and not force:
+        err_codes = ", ".join(i.code for i in lint.issues if i.severity == "error")
+        return (
+            DedupDecision(
+                action="SKIP",
+                similarity=0.0,
+                reason=f"Blocked by Skill Quality Gate ({err_codes}). Pass --force to override.",
+            ),
+            None,
+        )
 
     if not force:
         decision = check_overlap(content, root, source_tag=draft.source_session)
@@ -70,10 +85,10 @@ def install_skill_draft(
 
     if decision.action == "MERGE" and decision.matched_path:
         dest = Path(decision.matched_path)
-        dest.write_text(decision.merged_markdown, encoding="utf-8")
+        if not dry_run:
+            dest.write_text(decision.merged_markdown, encoding="utf-8")
         return decision, dest
 
-    # CREATE new skill file
     if target in ("claude", "antigravity"):
         dest = root / draft.slug / "SKILL.md"
     elif target == "cursor":
@@ -81,8 +96,9 @@ def install_skill_draft(
     else:
         dest = root / f"{draft.slug}.md"
 
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(content, encoding="utf-8")
+    if not dry_run:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
     return decision, dest
 
 
@@ -96,7 +112,7 @@ def generate_claude_stop_hook_config() -> dict:
                     "hooks": [
                         {
                             "type": "command",
-                            "command": "session2skill scan --limit 3 --min-score 55",
+                            "command": "session2skill sync --target claude --dry-run --limit 3 --min-score 55",
                         }
                     ],
                 }
@@ -120,10 +136,7 @@ def write_claude_hook(project_dir: str | Path) -> Path:
     hook_cfg = generate_claude_stop_hook_config()
     existing.setdefault("hooks", {})
     existing["hooks"].setdefault("Stop", [])
-    already = any(
-        "session2skill" in json.dumps(entry)
-        for entry in existing["hooks"]["Stop"]
-    )
+    already = any("session2skill" in json.dumps(entry) for entry in existing["hooks"]["Stop"])
     if not already:
         existing["hooks"]["Stop"].extend(hook_cfg["hooks"]["Stop"])
 

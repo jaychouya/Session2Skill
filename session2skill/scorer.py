@@ -1,10 +1,9 @@
-"""Stage 2: Procedural Value Scorer & Golden Spine Extractor.
+"""Stage 2: Procedural Value Scorer & Error-Aware Golden Spine Extractor.
 
-First-principles rule: NOT every chat deserves a SKILL.md.
-A high-value procedural session exhibits:
-  1. Struggle -> Resolution (real errors/dead-ends encountered, then verified fix achieved)
-  2. Concrete repeatable actions (CLI commands, flags, config patterns, multi-step steps)
-  3. Sufficient non-trivial depth (not 1-turn chitchat or unresolved abandonment)
+First-principles rule:
+  - Failed dead-end commands belong STRICTLY in `Pitfalls & Dead-Ends to Avoid`.
+  - Only commands that succeeded (or appeared in the verified resolution phase)
+    belong in `Verified Procedure` / `Verification`.
 """
 
 from __future__ import annotations
@@ -53,21 +52,31 @@ def _looks_like_success(text: str) -> bool:
     return any(m in lower for m in SUCCESS_MARKERS)
 
 
-def _extract_commands(trace: SessionTrace) -> list[str]:
+def _extract_commands(trace: SessionTrace) -> tuple[list[str], set[str], set[str]]:
+    """Return `(all_commands, failed_commands, succeeded_commands)`."""
     cmds: list[str] = []
     seen: set[str] = set()
+    failed: set[str] = set()
+    succeeded: set[str] = set()
 
-    def _add(raw: str) -> None:
+    def _add(raw: str) -> str:
         cleaned = raw.strip().lstrip("$ ").strip()
-        if len(cleaned) < 4 or cleaned in seen:
-            return
-        seen.add(cleaned)
-        cmds.append(cleaned)
+        if len(cleaned) < 4:
+            return ""
+        if cleaned not in seen:
+            seen.add(cleaned)
+            cmds.append(cleaned)
+        return cleaned
 
     for turn in trace.turns:
         for ev in turn.tools:
             if ev.command:
-                _add(ev.command)
+                c = _add(ev.command)
+                if c:
+                    if ev.is_error:
+                        failed.add(c)
+                    elif ev.output:
+                        succeeded.add(c)
         for block in CODE_FENCE_CMD_RE.findall(turn.text):
             for line in block.splitlines():
                 line = line.strip()
@@ -77,7 +86,10 @@ def _extract_commands(trace: SessionTrace) -> list[str]:
                     _add(line)
         for m in COMMAND_LINE_RE.findall(turn.text):
             _add(m)
-    return cmds
+
+    # Commands that failed earlier and never succeeded on their own are pure dead-ends
+    only_failed = failed - succeeded
+    return cmds, only_failed, succeeded
 
 
 def score_session(trace: SessionTrace, min_score: int = 45) -> ValueScore:
@@ -97,7 +109,7 @@ def score_session(trace: SessionTrace, min_score: int = 45) -> ValueScore:
         if has_ok:
             success_indices.append(idx)
 
-    commands = _extract_commands(trace)
+    commands, _, _ = _extract_commands(trace)
     error_count = len(error_indices)
     struggle_to_fix = bool(error_indices and success_indices and max(success_indices) > min(error_indices))
     verified_fix_count = len([s for s in success_indices if not error_indices or s > min(error_indices)])
@@ -105,7 +117,6 @@ def score_session(trace: SessionTrace, min_score: int = 45) -> ValueScore:
     score = 0
     reasons: list[str] = []
 
-    # 1. Struggle -> Resolution arc (highest procedural signal: up to 45 pts)
     if struggle_to_fix:
         score += 45
         reasons.append(f"Struggle-to-fix arc detected ({error_count} error(s) -> verified resolution)")
@@ -113,13 +124,11 @@ def score_session(trace: SessionTrace, min_score: int = 45) -> ValueScore:
         score += 10
         reasons.append("Errors present without clear verified resolution (likely dead-end)")
 
-    # 2. Repeatable command / tool execution density (up to 30 pts)
     if commands:
         cmd_pts = min(30, 10 + len(commands) * 5)
         score += cmd_pts
         reasons.append(f"{len(commands)} reusable CLI/tool command(s)")
 
-    # 3. Multi-step depth (up to 25 pts)
     if turn_count >= 4:
         depth_pts = min(25, 10 + turn_count * 2)
         score += depth_pts
@@ -141,25 +150,30 @@ def score_session(trace: SessionTrace, min_score: int = 45) -> ValueScore:
 
 
 def extract_golden_spine(trace: SessionTrace) -> GoldenSpine:
-    """Prune chitchat and extract the Problem -> Pitfalls -> Verified Fix spine."""
+    """Prune chitchat & failed dead-ends and extract Problem -> Pitfalls -> Verified Fix."""
     user_turns = [t.text.strip() for t in trace.turns if t.role == "user" and t.text.strip()]
     problem = user_turns[0].splitlines()[0][:220] if user_turns else f"Workflow from {trace.session_id}"
+
+    all_cmds, only_failed_cmds, succeeded_cmds = _extract_commands(trace)
 
     pitfalls: list[str] = []
     verified_steps: list[str] = []
     verification_cmds: list[str] = []
 
     for idx, turn in enumerate(trace.turns):
-        # Capture failed tool outputs / errors as "Pitfalls to Avoid"
         for ev in turn.tools:
             if ev.is_error:
-                snippet = (ev.output or ev.command or "").splitlines()[0][:180]
-                if snippet:
-                    pitfall = f"Avoid `{ev.command}` failing with: {snippet}" if ev.command else f"Error encountered: {snippet}"
-                    if pitfall not in pitfalls:
-                        pitfalls.append(pitfall)
-            elif ev.command:
-                if any(k in ev.command.lower() for k in ("test", "pytest", "check", "verify", "status", "curl")):
+                snippet = (ev.output or "").splitlines()[0][:180]
+                if ev.command and snippet:
+                    pitfall = f"Avoid `{ev.command}` failing with: {snippet}"
+                elif snippet:
+                    pitfall = f"Error encountered: {snippet}"
+                else:
+                    pitfall = f"Avoid failing command `{ev.command}`"
+                if pitfall not in pitfalls:
+                    pitfalls.append(pitfall)
+            elif ev.command and ev.command not in only_failed_cmds:
+                if ev.command in succeeded_cmds or any(k in ev.command.lower() for k in ("test", "pytest", "check", "verify", "status")):
                     if ev.command not in verification_cmds:
                         verification_cmds.append(ev.command)
                 else:
@@ -167,7 +181,7 @@ def extract_golden_spine(trace: SessionTrace) -> GoldenSpine:
                     if step not in verified_steps:
                         verified_steps.append(step)
 
-        # Capture assistant resolution bullets from the latter half of the session
+        # Capture structured resolution bullets from the resolution half of the session
         if turn.role == "assistant" and idx >= max(0, len(trace.turns) // 2 - 1):
             for line in turn.text.splitlines():
                 stripped = line.strip()
@@ -176,15 +190,16 @@ def extract_golden_spine(trace: SessionTrace) -> GoldenSpine:
                     if 10 <= len(clean_step) <= 220 and clean_step not in verified_steps:
                         verified_steps.append(clean_step)
 
-    all_cmds = _extract_commands(trace)
+    # Ensure verified commands that succeeded never get lost, while excluding dead-end failed commands
     for cmd in all_cmds:
-        if any(k in cmd.lower() for k in ("test", "pytest", "check", "verify", "status")):
+        if cmd in only_failed_cmds:
+            continue
+        if cmd in succeeded_cmds or any(k in cmd.lower() for k in ("test", "pytest", "check", "verify", "status")):
             if cmd not in verification_cmds:
                 verification_cmds.append(cmd)
         elif f"Run `{cmd}`" not in verified_steps and len(verified_steps) < 8:
             verified_steps.append(f"Run `{cmd}`")
 
-    # Extract domain keywords for slug/triggers/dedup
     corpus = " ".join([problem, *pitfalls, *verified_steps])
     tokens = re.findall(r"[a-zA-Z][a-zA-Z0-9_-]{2,}|[\u4e00-\u9fff]{2,}", corpus.lower())
     counts = Counter(t for t in tokens if t not in STOPWORDS)

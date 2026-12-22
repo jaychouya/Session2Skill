@@ -5,9 +5,10 @@
 **AI Agent 程序性记忆蒸馏引擎**  
 *别再把同一个坑反复教给 AI。自动把 Claude Code / Cursor 踩坑 40 分钟的真实排障会话，蒸馏成去重、脱敏、可复用的 `SKILL.md` 技能库。*
 
+[![CI](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-零外部依赖-10b981.svg)](#快速开始)
-[![MCP Native](https://img.shields.io/badge/MCP-Stdio%20Server-8b5cf6.svg)](#接入-claude-code--cursor-mcp)
+[![MCP Native](https://img.shields.io/badge/MCP-5%20Stdio%20Tools-8b5cf6.svg)](#接入-claude-code--cursor-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [English](./README.md) · [简体中文](./README_CN.md) · [姊妹项目：MemoryAgent](https://github.com/jaychouya/MemoryAgent)
@@ -54,17 +55,18 @@ pip install -e .
 ```
 
 ```bash
-# 1. 扫描内置示例会话（自动高分挑出排障会话、过滤闲聊噪声）
+# 1. 一键批量预览 & 收割高价值会话（自动跳过闲聊、脱敏、质量门禁、去重合并）
+session2skill sync examples --target claude --dry-run
+session2skill sync examples --target claude
+
+# 2. 对已有技能目录做 6 项质量与安全审计（防 Token 膨胀、防密钥泄露、防隐藏零宽字符/Prompt 注入）
+session2skill lint .claude/skills
+
+# 3. 单会话扫描、离线蒸馏或安装到 Cursor (.mdc)
 session2skill scan examples
-
-# 2. 零成本离线蒸馏成脱敏 SKILL.md
-session2skill distill examples/claude_code_debugging_session.jsonl
-
-# 3. 带去重合并一键安装到 Claude Code 或 Cursor (.mdc)
-session2skill install examples/claude_code_debugging_session.jsonl --target claude
 session2skill install examples/claude_code_debugging_session.jsonl --target cursor
 
-# 4. 为当前项目安装 Claude Code Stop Hook（会话结束自动扫描高价值轨迹）
+# 4. 为当前项目安装 Claude Code Stop Hook（会话结束自动提示收割）
 session2skill hook --project-dir .
 ```
 

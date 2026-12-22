@@ -5,9 +5,10 @@
 **Procedural Memory Engine for AI Coding Agents**  
 *Stop re-teaching your agent the same debugging workflow twice. Automatically distill real Claude Code / Cursor troubleshooting sessions into deduplicated, secret-redacted `SKILL.md` playbooks.*
 
+[![CI](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/jaychouya/Session2Skill/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(stdlib)-10b981.svg)](#quick-start)
-[![MCP Native](https://img.shields.io/badge/MCP-Stdio%20Server-8b5cf6.svg)](#mcp-server-claude-code--cursor)
+[![MCP Native](https://img.shields.io/badge/MCP-5%20Stdio%20Tools-8b5cf6.svg)](#mcp-server-claude-code--cursor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [English](./README.md) · [简体中文](./README_CN.md) · [Companion: MemoryAgent](https://github.com/jaychouya/MemoryAgent)
@@ -31,13 +32,14 @@ Naive "chat-to-skill" scripts fail in practice for three reasons:
 
 **Session2Skill** solves this from first principles with a **zero-dependency 5-stage deterministic + optional LLM pipeline**:
 
-| Capability | Naive Prompt Wrapper | **Session2Skill** |
+| Capability | Naive Prompt Wrapper | **Session2Skill v0.2** |
 | :--- | :---: | :---: |
-| Struggle-to-Resolution Signal Scorer (`0-100`) | ❌ Dumps all chats | ✅ Filters chitchat & dead-ends |
+| `tool_use_id` Error Pairing | ❌ Mixes dead-ends into steps | ✅ Separates failed commands into Pitfalls |
+| Struggle-to-Resolution Signal Scorer (`0-100`) | ❌ Dumps all chats | ✅ Filters chitchat & unresolved dead-ends |
 | Pre-LLM Secret & PII Redaction Firewall | ❌ Leaks `.env` / keys | ✅ Masks `sk-*`, `ghp_*`, DB URIs, emails, paths |
-| Anti-Skill-Rot Dedup & Smart Merge | ❌ Creates duplicates | ✅ `CREATE` / `MERGE` / `SKIP` |
-| Works Offline (`$0` API Cost) | ❌ Requires LLM | ✅ Heuristic mode + optional `--llm` refinement |
-| Multi-Host Export + Stdio MCP Server | ❌ Single prompt file | ✅ Claude Code · Cursor `.mdc` · Windsurf · Antigravity · MCP |
+| 6-Point Skill Linter & Supply-Chain Guard | ❌ Trusts arbitrary `SKILL.md` | ✅ Blocks hidden Unicode, prompt injection, `curl \| sh` & Context Rot |
+| Anti-Skill-Rot Hybrid 3-gram Section Merge | ❌ Creates duplicates | ✅ `CREATE` / section-aware `MERGE` / `SKIP` |
+| One-Command Batch Harvest + Stdio MCP | ❌ Manual one-by-one | ✅ `session2skill sync --dry-run` + 5 MCP tools |
 
 ---
 
@@ -66,17 +68,26 @@ cd Session2Skill
 pip install -e .
 ```
 
-### 1. Scan your local sessions (auto-discovers `~/.claude/projects`, `~/.codex/sessions`, or any folder)
+### 1. One-Command Batch Sync (Preview first with `--dry-run`)
 
 ```bash
-# Try it immediately on the bundled example sessions:
-session2skill scan examples
+# Preview what will be created, merged, or skipped across your sessions:
+session2skill sync examples --target claude --dry-run
 
-# Or scan your own Claude Code history:
-session2skill scan --min-score 50
+# Harvest & install into Claude Code (.claude/skills/) or Cursor (.cursor/rules/*.mdc):
+session2skill sync examples --target claude
+session2skill sync examples --target cursor
 ```
 
-### 2. Distill a high-value session into a redacted `SKILL.md`
+### 2. Audit any existing `SKILL.md` / `.mdc` for bloat, secrets & prompt injection
+
+```bash
+session2skill lint .claude/skills
+# Checks YAML frontmatter, token budget (<1200 tok), secret leaks,
+# hidden zero-width Unicode spoofing, and unsafe shell / prompt-injection patterns.
+```
+
+### 3. Scan or Distill a single session (`$0` offline OR `--llm`)
 
 ```bash
 # Zero-cost offline deterministic distillation:

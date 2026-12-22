@@ -1,10 +1,12 @@
-"""Stage 5: Anti-Skill-Rot Semantic Deduplication & Smart Merge Engine.
+"""Stage 5: Anti-Skill-Rot Hybrid Semantic Dedup & Section-Aware Merge Engine.
 
-Prevents `.claude/skills/` or `.cursor/rules/` from bloating into dozens of
-contradictory duplicate skills by comparing candidate drafts against existing skills:
-  - similarity >= skip_threshold  -> SKIP  (already covered)
-  - similarity >= merge_threshold -> MERGE (append only novel pitfalls & steps)
-  - otherwise                     -> CREATE (brand-new skill)
+Upgrades over naive word Jaccard:
+  1. Hybrid similarity: 60% normalized word tokens + 40% character 3-grams
+     (handles morphological variants like `postgres` <-> `postgresql`,
+     `psycopg2` <-> `psycopg`, and CJK phrase overlap without external embeddings).
+  2. Section-aware merge: inserts novel pitfalls into `## Pitfalls & Dead-Ends to Avoid`
+     and novel procedure steps into `## Verified Procedure` instead of blindly dumping
+     at the bottom of the file.
 """
 
 from __future__ import annotations
@@ -18,53 +20,98 @@ TOKEN_RE = re.compile(r"[a-zA-Z0-9_]{2,}|[\u4e00-\u9fff]{2,}")
 IGNORE_TOKENS = {
     "name", "description", "triggers", "confidence", "source_session",
     "when", "use", "verified", "procedure", "pitfalls", "avoid", "verification",
-    "skill", "bash", "this", "with", "that", "from", "should",
+    "skill", "bash", "this", "with", "that", "from", "should", "dead", "ends",
 }
 
 
+def _strip_frontmatter(text: str) -> str:
+    return re.sub(r"^---[\s\S]*?---\s*", "", text.strip(), count=1)
+
+
 def _tokenize(text: str) -> set[str]:
-    return {t for t in TOKEN_RE.findall(text.lower()) if t not in IGNORE_TOKENS}
+    return {t for t in TOKEN_RE.findall(_strip_frontmatter(text).lower()) if t not in IGNORE_TOKENS}
+
+
+def _char_trigrams(text: str) -> set[str]:
+    cleaned = re.sub(r"\s+", " ", re.sub(r"[`#*_\-\[\](){}:.,;\"']", " ", _strip_frontmatter(text).lower())).strip()
+    if len(cleaned) < 3:
+        return set()
+    return {cleaned[i : i + 3] for i in range(len(cleaned) - 2) if not cleaned[i : i + 3].isspace()}
+
+
+def _set_jaccard(a: set[str], b: set[str]) -> float:
+    if not a or not b:
+        return 0.0
+    return len(a & b) / len(a | b)
 
 
 def jaccard_similarity(text_a: str, text_b: str) -> float:
-    toks_a = _tokenize(text_a)
-    toks_b = _tokenize(text_b)
-    if not toks_a or not toks_b:
-        return 0.0
-    inter = len(toks_a & toks_b)
-    union = len(toks_a | toks_b)
-    return round(inter / union, 3)
+    """Hybrid token + char-3gram similarity in [0.0, 1.0]."""
+    tok_sim = _set_jaccard(_tokenize(text_a), _tokenize(text_b))
+    tri_sim = _set_jaccard(_char_trigrams(text_a), _char_trigrams(text_b))
+    return round(0.6 * tok_sim + 0.4 * tri_sim, 3)
 
 
-def _extract_bullets(markdown: str) -> list[str]:
+def _extract_section_bullets(markdown: str, heading_pattern: str) -> list[str]:
+    match = re.search(rf"(?im)^##\s+[^\n]*{heading_pattern}[^\n]*\n([\s\S]*?)(?=^##\s+|\Z)", markdown)
+    if not match:
+        return []
     items: list[str] = []
-    for line in markdown.splitlines():
-        stripped = line.strip()
-        if re.match(r"^(?:[-*]|\d+\.)\s+", stripped):
-            items.append(stripped)
+    for line in match.group(1).splitlines():
+        s = line.strip()
+        if re.match(r"^(?:[-*]|\d+\.)\s+", s):
+            core = re.sub(r"^(?:[-*]|\d+\.)\s+", "", s).strip()
+            if len(core) >= 8:
+                items.append(core)
     return items
 
 
-def merge_skill_markdown(existing_md: str, incoming_md: str, source_tag: str = "") -> str:
-    """Append only non-duplicate bullets from incoming_md into existing_md."""
-    existing_lower = existing_md.lower()
-    novel_lines: list[str] = []
-    for bullet in _extract_bullets(incoming_md):
-        core = re.sub(r"^(?:[-*]|\d+\.)\s+", "", bullet).strip()
-        if len(core) < 8:
-            continue
-        if core.lower() in existing_lower:
-            continue
-        # Also skip if >80% token overlap with any existing line
-        if any(jaccard_similarity(core, line) >= 0.8 for line in existing_md.splitlines() if line.strip()):
-            continue
-        novel_lines.append(f"- {core}")
+def _is_novel(item: str, existing_md: str) -> bool:
+    if item.lower() in existing_md.lower():
+        return False
+    for line in existing_md.splitlines():
+        if line.strip() and jaccard_similarity(item, line) >= 0.78:
+            return False
+    return True
 
-    if not novel_lines:
+
+def _insert_into_section(existing_md: str, heading_pattern: str, additions: list[str], prefix: str = "- ") -> str:
+    if not additions:
+        return existing_md
+    pat = re.compile(rf"(?im)(^##\s+[^\n]*{heading_pattern}[^\n]*\n[\s\S]*?)(?=^##\s+|\Z)")
+    block = "\n".join(f"{prefix}{item}" for item in additions)
+    if pat.search(existing_md):
+        return pat.sub(lambda m: m.group(1).rstrip() + "\n" + block + "\n\n", existing_md, count=1)
+    return existing_md.rstrip() + f"\n\n## Learned Additions\n{block}\n"
+
+
+def merge_skill_markdown(existing_md: str, incoming_md: str, source_tag: str = "") -> str:
+    """Section-aware merge: appends novel pitfalls and steps into matching sections."""
+    in_pitfalls = [p for p in _extract_section_bullets(incoming_md, "pitfall") if _is_novel(p, existing_md)]
+    in_steps = [s for s in _extract_section_bullets(incoming_md, "procedure") if _is_novel(s, existing_md)]
+
+    # Fallback: capture any other bullet lines not already included
+    covered = set(in_pitfalls) | set(in_steps)
+    extra: list[str] = []
+    for line in _strip_frontmatter(incoming_md).splitlines():
+        s = line.strip()
+        if re.match(r"^(?:[-*]|\d+\.)\s+", s):
+            core = re.sub(r"^(?:[-*]|\d+\.)\s+", "", s).strip()
+            if len(core) >= 8 and core not in covered and _is_novel(core, existing_md):
+                extra.append(core)
+
+    if not in_pitfalls and not in_steps and not extra:
         return existing_md
 
-    header = f"\n## Learned Updates ({source_tag})" if source_tag else "\n## Learned Updates"
-    return existing_md.rstrip() + "\n" + header + "\n" + "\n".join(novel_lines) + "\n"
+    merged = existing_md
+    if in_steps:
+        merged = _insert_into_section(merged, "procedure", in_steps, prefix="- ")
+    if in_pitfalls:
+        merged = _insert_into_section(merged, "pitfall", in_pitfalls, prefix="- ")
+    if extra:
+        header = f"\n## Learned Updates ({source_tag})" if source_tag else "\n## Learned Updates"
+        merged = merged.rstrip() + "\n" + header + "\n" + "\n".join(f"- {e}" for e in extra) + "\n"
+    return merged.rstrip() + "\n"
 
 
 def check_overlap(
@@ -132,6 +179,6 @@ def check_overlap(
         similarity=best_sim,
         matched_path=str(best_path),
         matched_name=matched_name,
-        reason=f"Overlaps `{matched_name}` ({best_sim:.0%}) — merging novel steps/pitfalls to prevent Skill Rot.",
+        reason=f"Overlaps `{matched_name}` ({best_sim:.0%}) — section-merging novel steps/pitfalls to prevent Skill Rot.",
         merged_markdown=merged,
     )

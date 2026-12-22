@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from dataclasses import asdict
 from pathlib import Path
 
 from session2skill import __version__
 from session2skill.distiller import distill_session
 from session2skill.installer import VALID_TARGETS, install_skill_draft, write_claude_hook
+from session2skill.linter import lint_skill_markdown
 from session2skill.mcp_server import serve_stdio
 from session2skill.parsers import discover_session_files, parse_session_file
 from session2skill.scorer import score_session
@@ -66,13 +66,14 @@ def _cmd_distill(args: argparse.Namespace) -> int:
         model=args.model,
         custom_slug=args.slug,
     )
+    lint = lint_skill_markdown(draft.markdown)
     if args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(draft.markdown, encoding="utf-8")
         print(
-            f"Distilled `{draft.slug}` (score={sc.total}/100, mode={draft.mode}, "
-            f"redacted={draft.redacted_count}) -> {out_path}"
+            f"Distilled `{draft.slug}` (score={sc.total}/100, lint={lint.status}:{lint.score}, "
+            f"tokens~{lint.est_tokens}, redacted={draft.redacted_count}) -> {out_path}"
         )
     else:
         print(draft.markdown)
@@ -100,17 +101,102 @@ def _cmd_install(args: argparse.Namespace) -> int:
         project_dir=args.project_dir,
         target=args.target,
         force=args.force,
+        dry_run=args.dry_run,
     )
     if args.json:
-        print(json.dumps({"decision": asdict(decision), "path": str(dest) if dest else "", "redacted": draft.redacted_count}, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                {"decision": asdict(decision), "path": str(dest) if dest else "", "redacted": draft.redacted_count, "dry_run": args.dry_run},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return 0
 
-    print(f"[{decision.action}] {decision.reason}")
+    prefix = "[DRY-RUN] " if args.dry_run else ""
+    print(f"{prefix}[{decision.action}] {decision.reason}")
     if dest:
         print(f"  Target ({args.target}): {dest}")
     if draft.redacted_count:
         print(f"  Security: redacted {draft.redacted_count} secret/PII occurrence(s) before writing.")
     return 0
+
+
+def _cmd_sync(args: argparse.Namespace) -> int:
+    """Batch-harvest high-value sessions into deduplicated skills in one command."""
+    files = discover_session_files(args.paths or None, limit=args.limit)
+    summary = {"CREATE": 0, "MERGE": 0, "SKIP": 0, "LOW_SIGNAL": 0}
+    records = []
+
+    for f in files:
+        trace = parse_session_file(f)
+        sc = score_session(trace, min_score=args.min_score)
+        if not sc.worth_distilling:
+            summary["LOW_SIGNAL"] += 1
+            records.append({"file": f.name, "score": sc.total, "action": "LOW_SIGNAL", "path": ""})
+            continue
+        draft, _ = distill_session(trace, use_llm=args.llm, base_url=args.base_url, model=args.model)
+        decision, dest = install_skill_draft(
+            draft,
+            project_dir=args.project_dir,
+            target=args.target,
+            dry_run=args.dry_run,
+        )
+        summary[decision.action] = summary.get(decision.action, 0) + 1
+        records.append(
+            {
+                "file": f.name,
+                "slug": draft.slug,
+                "score": sc.total,
+                "action": decision.action,
+                "reason": decision.reason,
+                "path": str(dest) if dest else "",
+                "redacted": draft.redacted_count,
+            }
+        )
+
+    if args.json:
+        print(json.dumps({"dry_run": args.dry_run, "summary": summary, "items": records}, ensure_ascii=False, indent=2))
+        return 0
+
+    tag = "[DRY-RUN] " if args.dry_run else ""
+    print(
+        f"{tag}Session2Skill sync ({args.target}) — "
+        f"CREATE={summary['CREATE']} | MERGE={summary['MERGE']} | SKIP={summary['SKIP']} | LOW_SIGNAL={summary['LOW_SIGNAL']}\n"
+    )
+    for rec in records:
+        print(f"  [{rec['action']:10s}] score={rec['score']:3d} | {rec['file']}" + (f" -> {rec['path']}" if rec["path"] else ""))
+    return 0
+
+
+def _cmd_lint(args: argparse.Namespace) -> int:
+    """Audit existing SKILL.md / .mdc files for quality, context bloat, secrets & prompt injection."""
+    target = Path(args.path)
+    if not target.exists():
+        print(f"Path not found: {target}")
+        return 1
+    files = [target] if target.is_file() else [p for p in target.rglob("*") if p.is_file() and p.suffix.lower() in (".md", ".mdc")]
+    if not files:
+        print(f"No .md / .mdc skill files found in {target}")
+        return 0
+
+    any_fail = False
+    reports = []
+    for f in sorted(files):
+        rep = lint_skill_markdown(f.read_text(encoding="utf-8", errors="replace"))
+        if rep.status == "FAIL":
+            any_fail = True
+        reports.append({"path": str(f), **asdict(rep)})
+
+    if args.json:
+        print(json.dumps(reports, ensure_ascii=False, indent=2))
+        return 1 if any_fail else 0
+
+    for rep in reports:
+        print(f"  [{rep['status']:4s}] score={rep['score']:3d}/100 | ~{rep['est_tokens']:4d} tok | {rep['path']}")
+        for issue in rep["issues"]:
+            print(f"         ({issue['severity'].upper()}) {issue['code']}: {issue['message']}")
+    return 1 if any_fail else 0
 
 
 def _cmd_hook(args: argparse.Namespace) -> int:
@@ -122,7 +208,7 @@ def _cmd_hook(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="session2skill",
-        description="Procedural memory engine: distill AI troubleshooting sessions into deduplicated, redacted SKILL.md playbooks.",
+        description="Procedural memory engine: distill AI troubleshooting sessions into deduplicated, redacted, linted SKILL.md playbooks.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -143,7 +229,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_distill.add_argument("--model", help="Model name for --llm mode")
     p_distill.set_defaults(func=_cmd_distill)
 
-    p_inst = sub.add_parser("install", help="Distill, dedup/merge, and install into Claude Code / Cursor / Windsurf / Antigravity")
+    p_inst = sub.add_parser("install", help="Lint, dedup/merge, and install a single session skill")
     p_inst.add_argument("session", help="Path to .jsonl or .md session log")
     p_inst.add_argument("--target", choices=VALID_TARGETS, default="claude", help="IDE skill target (default: claude)")
     p_inst.add_argument("--project-dir", default=".", help="Project root directory (default: .)")
@@ -151,9 +237,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_inst.add_argument("--llm", action="store_true", help="Refine draft via OpenAI-compatible LLM")
     p_inst.add_argument("--base-url", help="OpenAI-compatible API base URL")
     p_inst.add_argument("--model", help="Model name for --llm mode")
-    p_inst.add_argument("--force", action="store_true", help="Bypass score threshold and dedup checks")
+    p_inst.add_argument("--dry-run", action="store_true", help="Preview CREATE/MERGE/SKIP without writing files")
+    p_inst.add_argument("--force", action="store_true", help="Bypass score threshold, lint gate, and dedup checks")
     p_inst.add_argument("--json", action="store_true", help="Output structured JSON")
     p_inst.set_defaults(func=_cmd_install)
+
+    p_sync = sub.add_parser("sync", help="Batch-harvest all high-value sessions into deduplicated skills")
+    p_sync.add_argument("paths", nargs="*", help="Session files or directories (defaults to local agent folders)")
+    p_sync.add_argument("--target", choices=VALID_TARGETS, default="claude", help="IDE skill target (default: claude)")
+    p_sync.add_argument("--project-dir", default=".", help="Project root directory (default: .)")
+    p_sync.add_argument("--min-score", type=int, default=45, help="Threshold score (default: 45)")
+    p_sync.add_argument("--limit", type=int, default=20, help="Max files to inspect")
+    p_sync.add_argument("--llm", action="store_true", help="Refine drafts via OpenAI-compatible LLM")
+    p_sync.add_argument("--base-url", help="OpenAI-compatible API base URL")
+    p_sync.add_argument("--model", help="Model name for --llm mode")
+    p_sync.add_argument("--dry-run", action="store_true", help="Preview harvest plan without modifying files")
+    p_sync.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_sync.set_defaults(func=_cmd_sync)
+
+    p_lint = sub.add_parser("lint", help="Audit SKILL.md / .mdc files for quality, bloat, secrets & prompt injection")
+    p_lint.add_argument("path", help="Skill file or directory to audit")
+    p_lint.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_lint.set_defaults(func=_cmd_lint)
 
     p_hook = sub.add_parser("hook", help="Install a Claude Code Stop hook for automatic end-of-session scanning")
     p_hook.add_argument("--project-dir", default=".", help="Project root directory")

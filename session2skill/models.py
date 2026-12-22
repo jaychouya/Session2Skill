@@ -72,3 +72,18 @@ class DedupDecision:
     matched_name: str = ""
     reason: str = ""
     merged_markdown: str = ""
+
+
+@dataclass
+class LintIssue:
+    severity: str  # "error" | "warn"
+    code: str
+    message: str
+
+
+@dataclass
+class LintReport:
+    score: int  # 0-100
+    status: str  # "PASS" | "WARN" | "FAIL"
+    est_tokens: int
+    issues: list[LintIssue] = field(default_factory=list)

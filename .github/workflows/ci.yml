@@ -28,7 +28,9 @@ jobs:
       - name: Run unit test suite
         run: python -m unittest discover -s tests -v
 
-      - name: CLI smoke test (scan + distill)
+      - name: CLI smoke test (scan + distill + sync + lint)
         run: |
           session2skill scan examples
           session2skill distill examples/claude_code_debugging_session.jsonl
+          session2skill sync examples --target claude --dry-run
+          session2skill lint examples/sample_output_SKILL.md

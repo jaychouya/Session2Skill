@@ -1,11 +1,12 @@
 """Zero-dependency JSON-RPC 2.0 stdio MCP Server for Session2Skill.
 
-Exposes 4 live procedural-memory tools to Claude Code, Cursor, Windsurf,
-OpenCode, or Antigravity:
+Exposes 5 live procedural-memory & security tools to Claude Code, Cursor,
+Windsurf, OpenCode, or Antigravity:
   1. scan_sessions        — Rank local sessions by Struggle->Resolution procedural value
   2. distill_session      — Redact secrets & distill a session into SKILL.md
-  3. check_skill_overlap  — Anti-Skill-Rot check (CREATE / MERGE / SKIP)
-  4. install_skill        — Install/merge a skill into Claude Code, Cursor, Windsurf, or Antigravity
+  3. lint_skill           — Run 6-point Quality Gate & Supply-Chain Injection Guard
+  4. check_skill_overlap  — Anti-Skill-Rot hybrid 3-gram dedup (CREATE / MERGE / SKIP)
+  5. install_skill        — Lint, dedup/merge, and install into Claude/Cursor/Windsurf/Antigravity
 """
 
 from __future__ import annotations
@@ -13,13 +14,13 @@ from __future__ import annotations
 import json
 import sys
 from dataclasses import asdict
-from pathlib import Path
 from typing import Any, TextIO
 
 from session2skill import __version__
 from session2skill.dedup import check_overlap
 from session2skill.distiller import distill_session
 from session2skill.installer import VALID_TARGETS, install_skill_draft
+from session2skill.linter import lint_skill_markdown
 from session2skill.models import SkillDraft
 from session2skill.parsers import discover_session_files, parse_session_file
 from session2skill.scorer import score_session
@@ -39,7 +40,7 @@ TOOLS_SPEC = [
     },
     {
         "name": "distill_session",
-        "description": "Redact secrets/PII, prune chitchat dead-ends, and distill a session log into a structured SKILL.md playbook.",
+        "description": "Redact secrets/PII, prune dead-end failures, and distill a session log into a structured SKILL.md playbook.",
         "inputSchema": {
             "type": "object",
             "required": ["session_path"],
@@ -47,6 +48,17 @@ TOOLS_SPEC = [
                 "session_path": {"type": "string", "description": "Path to a .jsonl or .md session transcript."},
                 "use_llm": {"type": "boolean", "description": "Refine draft via OpenAI-compatible LLM (uses env API key).", "default": False},
                 "slug": {"type": "string", "description": "Optional custom skill slug name."},
+            },
+        },
+    },
+    {
+        "name": "lint_skill",
+        "description": "Audit any SKILL.md or .mdc file for YAML validity, context-rot token bloat, secret leaks, hidden zero-width Unicode, and prompt-injection / unsafe shell patterns.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["skill_markdown"],
+            "properties": {
+                "skill_markdown": {"type": "string", "description": "Full Markdown text of the skill to lint."},
             },
         },
     },
@@ -64,16 +76,17 @@ TOOLS_SPEC = [
     },
     {
         "name": "install_skill",
-        "description": "Install or smartly merge a distilled SKILL.md into Claude Code, Cursor (.mdc), Windsurf, or Antigravity.",
+        "description": "Lint, dedup/merge, and install a distilled SKILL.md into Claude Code, Cursor (.mdc), Windsurf, or Antigravity.",
         "inputSchema": {
             "type": "object",
             "required": ["slug", "skill_markdown"],
             "properties": {
-                "slug": {"type": "string", "description": "Skill slug identifier (e.g. fix-windows-curl-proxy)."},
+                "slug": {"type": "string", "description": "Skill slug identifier (e.g. fix-docker-postgres)."},
                 "skill_markdown": {"type": "string", "description": "Full SKILL.md markdown content."},
                 "target": {"type": "string", "enum": list(VALID_TARGETS), "default": "claude"},
                 "project_dir": {"type": "string", "default": "."},
                 "force": {"type": "boolean", "default": False},
+                "dry_run": {"type": "boolean", "default": False},
             },
         },
     },
@@ -116,7 +129,12 @@ def dispatch_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             use_llm=bool(arguments.get("use_llm", False)),
             custom_slug=arguments.get("slug"),
         )
-        return {"draft": asdict(draft), "value_score": asdict(val_score)}
+        lint = lint_skill_markdown(draft.markdown)
+        return {"draft": asdict(draft), "value_score": asdict(val_score), "lint": asdict(lint)}
+
+    if name == "lint_skill":
+        report = lint_skill_markdown(str(arguments["skill_markdown"]))
+        return asdict(report)
 
     if name == "check_skill_overlap":
         decision = check_overlap(arguments["skill_markdown"], arguments["skills_dir"])
@@ -139,6 +157,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             project_dir=arguments.get("project_dir", "."),
             target=arguments.get("target", "claude"),
             force=bool(arguments.get("force", False)),
+            dry_run=bool(arguments.get("dry_run", False)),
         )
         return {
             "decision": asdict(decision),
